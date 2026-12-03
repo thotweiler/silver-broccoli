@@ -1,0 +1,167 @@
+# Cast Generator
+
+Rolls the new-character dice in JavaScript instead of with `{{random}}` macros in the preset.
+Each cast file becomes one macro, `{{castdice-<id>}}`, that writes a fresh dice block every
+time SillyTavern builds the prompt. The Millennium University cast writes the same
+`[DICE FOR THIS REPLY]` block the v15 preset's dice pool did, line for line.
+
+## Install
+
+1. Copy this `cast-generator` folder into `SillyTavern/data/default-user/extensions/`
+   (or into `SillyTavern/public/scripts/extensions/third-party/` to give it to every user).
+2. Reload SillyTavern. "Cast Generator" appears in the Extensions panel.
+3. Import `Narrator 31 - Millennium University - v16.json` as a chat-completion preset. It is v15
+   with the dice pool's content replaced by `{{castdice-millennium}}`; nothing else changed.
+
+## Panel
+
+- **Roll dice**: off makes every cast macro come out blank.
+- The checkbox by each cast turns that one cast off.
+- **Preview** rolls once and shows it. Nothing is sent.
+- **Last roll** shows the dice that went out with the last reply.
+- **Export** saves the cast file.
+- **Active cast** selects a saved cast. The selection is remembered in SillyTavern settings.
+- `{{castdice-active}}` rolls the selected cast; existing `{{castdice-<id>}}` macros still roll their named casts.
+- **Import cast file** saves a cast in SillyTavern's user files and selects it. If the ID already exists, a numbered ID is assigned instead of overwriting the saved cast.
+- **Save as** duplicates the selected cast under a new name and ID.
+- **Rename** changes its display name without changing the macro ID.
+- **Delete** removes an imported cast after confirmation. Built-in casts remain available.
+- **Reload casts** rereads the files after you edit them.
+
+## Cast files
+
+Built-in casts live in `casts/` and are listed in `casts/index.json`.
+
+```json
+{
+  "format": "cast-generator/1",
+  "id": "millennium",
+  "name": "Millennium University",
+  "layout": [ "...lines of the block..." ],
+  "generators": { "...named rolls..." }
+}
+```
+
+`layout` is the block, one entry per line. A text entry is written as-is, with `{name}` replaced
+by a roll of that generator. A repeat entry writes several items on one line:
+
+```json
+{ "repeat": 3, "prefix": "Dog breed: ", "item": "{ordinal}: {catDogBreed}", "join": " | " }
+```
+
+Inside a repeat, `{i}` is 1, 2, 3 and `{ordinal}` is 1st, 2nd, 3rd. `{{double braces}}` are left
+for SillyTavern, so its own macros still work in a cast.
+
+Generator types:
+
+- `list`: one item. `items` is a list (all equal) or an object of weights,
+  e.g. `{"student": 5, "professor": 1}`. With `"template": true` an item can roll other
+  generators, e.g. `"{hellhoundBase} hellhound"`.
+- `range`: a whole number from `from` to `to`, optionally in steps of `step`.
+- `choose`: `count` different items, joined `a, b and c` with `"join": "and"`. `exclusive` lists
+  groups that never come up together. `suffix` adds text to particular items, and can roll,
+  e.g. `" at {hyperTimes} times their weight a day"`.
+- `species`: `items` maps each species to a weight per form, e.g. `{"anthro": 11, "feral": 11}`;
+  the result is `{form} {species}`. `expand` rolls a base for species that need one.
+- `body`: sizes worked out from a rolled weight. `weight` names the generator that rolls it.
+  The box (height x width x length) holds `weight / density` cubic feet. `width` and `length`
+  are each divided by height, either one number or `[[weight, value], ...]` points with a smooth
+  line between them. `vary` lets each body differ by up to that fraction. `parts` are fractions of
+  height (paw, head). `"like": "otherBody"` copies another body's rules, so several share one set.
+  `"source": "someList"` takes a ready-made size line from a list instead of working one out.
+  `fits` adds how the body compares to the player, measured against `player.height` at the top
+  of the cast file, with `{player}` filled in from your persona's name. Each part has a `takes`:
+  `reach` (where he comes up to), `into` (a crack, armpit or fupa: how far in he goes, by its
+  `depth`, plus "all of him lengthwise" when its `length` is longer than he is), `mouth`, `hole`,
+  `cover` (hands, footpaws, balls), `cock` (its `length` and `thickness`), or `gas`, `liquid`
+  and `solid` for what comes out, sized by `per`: the liters a 155 lb body puts out at once,
+  scaled by the body's weight. Sizes are fractions of the body's height or width.
+
+`"unique": "line"` keeps a list from repeating within one line (1st, 2nd and 3rd differ) and
+`"unique": "render"` keeps it from repeating anywhere in the block (names). When a list is shorter
+than the line, it starts over.
+
+Weights are relative: an item at 10 comes up twice as often as one at 5.
+
+
+## Closed-vocabulary requests (1.6.0)
+
+Casts opt in through `requests.tagFields`. Each key names an existing list or choose
+generator. A pattern is a regular expression whose first capture contains the requested
+text. Exact whole table entries and configured aliases are matched case-insensitively.
+Aliases must point to actual entries in that generator. For example:
+
+```json
+{
+  "tagFields": {
+    "temperament": {
+      "mode": "append",
+      "patterns": ["\\btemperament:\\s*([^.!?;]+)", "\\bhe has\\s+([^.!?;]+)"],
+      "aliases": {"anger issues": "hot-tempered"}
+    },
+    "major": {
+      "mode": "replace",
+      "patterns": ["\\b(?:studies|major:)\\s+([^.!?;]+)"]
+    }
+  }
+}
+```
+
+Add this inside the cast's existing requests section. The values in the example must
+exist in the corresponding tables. Append mode retains the full normal draw count
+and then appends distinct requested values. Requested entries and their exclusive
+alternatives are removed from the random candidate pool. The engine checks whether
+each draw leaves enough compatible choices to fill the remaining slots. Repeating
+the same request does not create a duplicate. Conflicting explicit requests use the
+last distinct requested value. If the pool is too small, return the largest compatible
+set instead of looping; choose generators report the shortfall in the console.
+Replace mode substitutes a single list value. Existing species, form, age and fixed
+field handling stays in place. Old casts without tagFields retain their prior behavior.
+
+This is deterministic text matching, not an AI semantic classifier. Use explicit
+field labels or add aliases for wording that is not already represented. Unknown
+wording never creates a new tag. The request parser still cannot distinguish every
+reference to an existing person, negation, or conditional future arrival from a new
+character request. Narrators should use only rows that correspond to actual arrivals
+and copy the final returned tag lists without adding invented tags.
+
+## Changing feral sizes in the Millennium cast
+
+Both student and faculty ferals use the rules in `feralShape`, at the top of
+`casts/millennium.json`. Change a number there, then upload the file and update the extension
+(or use **Import cast file** and select the new copy with the active macro). The weights rolled are v15's; only the sizes are worked out.
+
+- `density`: pounds per cubic foot of the shoulder height x width x length box. 52 matches a
+  350,000 lb feral at 15 x 18 x 25 ft. Lower it to make everyone bigger for the same weight:
+  35 makes them about 14% bigger in every direction.
+- `width`: width divided by shoulder height, at 4,000, 350,000 and 600,000 lb, rising smoothly
+  in between. Higher means more of the weight goes into width instead of height.
+- `length`: length divided by shoulder height.
+- `vary`: how far one body can differ from those (0.08 = 8%).
+- `parts`: paw and head as fractions of shoulder height.
+
+## Next to you
+
+Every Student and Faculty body, anthro and feral, ends with a "next to" list worked out from its
+numbers against `player.height` (5 ft unless you change it): where you come up to on him, what
+of you his mouth, asshole, crack, armpits or leg pits, fupa, hands, footpaws and balls take in,
+how long and thick his cock is against you, and how big his ordinary burps, farts, piss, cum and
+shit are against you. The settings are under `fits` in `feralShape` and `anthroShape`: raise a
+part's number and it comes out bigger against you at the same body size. Add `"weight"` to
+`player` to measure what comes out against your actual body instead of an ordinary build.
+
+## People your message asks for
+
+Every time a reply is generated, the extension reads your latest message first. When it asks
+for someone ("my roommate is a 25 year old samoyed who doesn't wipe his ass", "a feral bear",
+"four bears", "a Doberman hellhound protogen professor"), the dice get a Requested row for each
+person, rolled with what you said already in it: form, species or kind ("bear" rolls among the
+bears), student or professor, roommate, age, name, standing, wiping, orientation and build.
+Everything else on the row is rolled as usual, so swiping rolls a different bear. What it
+doesn't recognize ("punk rocker") is left for the narrator to add from your message.
+
+It reads words, not meaning, so it can't tell a new bear from one already in the story; a row
+nobody uses just goes unused. The words it knows are in the `requests` section of the cast
+file: species names and category words come from the species table and category lists, and
+`forms`, `tiers`, `people` and `fields` (patterns for age, name, wiping and so on) can be
+added to.
