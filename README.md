@@ -161,6 +161,30 @@ closing asterisks or quotes follow it. Species names and category words come fro
 category lists. `forms`, `tiers`, `people`, `fields` and `self` (patterns for mentions to skip)
 can be added to.
 
+Once a message has asked for a group, it can go on describing parts of it (with `groupClauses`
+on). "Two of them" takes the next two nobody has picked out yet; "the other two" or "the rest"
+the ones the last mention left out; "those two" the ones just named; "the first two", "the third"
+and "the last one" go by order; "both", "each of them", "all four", "they", "these" and "those"
+mean the whole group; and "the bigger roommates" or "my roommates" point back at the people just
+named. Whatever the sentence says goes to those people instead of adding new ones. A list of
+species after one of these gives one species to each, in order ("They should be a Samoyed, an
+arctic wolf, a Tibetan mastiff and a malamute."), and a single plural one goes to all of them
+("Two of them are wolves."). Someone new in the same sentence still comes in ("They watch as a
+professor walks in."), but a role said of them doesn't ("Each of them is a freshman.").
+
+`requests.sizeBounds` (1.10.0) turns sizes into bounds the body rolls keep to: "at least 7 ft",
+"7 feet tall at minimum", "7ft+", "under 4,000 lb", "between 6 and 7 ft tall", "weighs 11,700 lb"
+(that weight, or as near as the rows come; "weighs about" allows 5% either way), and shares of
+a population: "taller and fatter than 90% of undergraduates", "bigger than most students",
+"shorter than nearly all professors". `populations` names each tier's words for its people
+(`{"student": ["undergraduates", "students"], "faculty": ["professors"]}`); without one the
+person's own tier is used. A share is measured against 400 of that tier's ordinary rows, sampled
+once with a fixed seed, for the form the row comes out as. Rolls then keep to branches and size
+lines that can meet the bounds; when none can, the ones that come closest are used. A word like
+"tall" or an exact-height field inside a bound ("7 feet tall at minimum") is read as part of the
+bound, not as its own request. Size lines are read the way body `source` lists are written
+(`"8,550 lb, 7 ft 3 in tall, ..."`); a body worked out from a weight roll keeps to weight bounds.
+
 `requests.rows` holds one row template per tier, named however the setting needs
 (`{"student": "...", "professor": "..."}`, `{"crew": "..."}`, `{"townsfolk": "...", "noble": "..."}`).
 Tier words in `requests.tiers` pick a tier; otherwise `tierRoll` rolls one, or the first tier in

@@ -760,3 +760,77 @@ test('a generator rolled once per row can steer a switch, so a body follows the 
     assert.ok(new Set(rows.map(r=>r.match(/Standing & Age: ([^,]+)/)[1])).size>1, 'each row rolls its own standing');
     assert.throws(()=>compileCast({format:'cast-generator/1',id:'bad',generators:{a:list(['x']),s:{type:'switch',on:'nope',cases:[],default:''}},layout:['{s}']}),/on must name a generator/);
 });
+
+// ---- References back into a group, and size bounds ----
+test('"two of them", "the other two" and "each of them" describe the people already asked for',()=>{
+    const p=compiled.read('Four anthro canine students walk in. Two of them are between ages 21 and 24. The other two are between ages 28 and 30. Each of them is a freshman.');
+    assert.equal(p.length,4);
+    assert.deepEqual(p.map(x=>x.ageRange),[[21,24],[21,24],[28,30],[28,30]]);
+    for(const x of p){assert.ok(x.contains.standingAge.includes('freshman'));assert.deepEqual([...x.species.forms],['anthro'])}
+});
+test('a list of species after "they" gives one to each person, in order',()=>{
+    let p=compiled.read('Four anthro canines walk in. They are a rottweiler, a Leonberger, a red wolf and an arctic wolf.');
+    assert.equal(p.length,4);
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['Leonberger'],['red wolf'],['arctic wolf']]);
+    p=compiled.read('Two anthro canines walk in. One is a rottweiler, the other is a red wolf.');
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['red wolf']]);
+    p=compiled.read('Four anthro canines walk in. Two of them are wolves. The other two are a rottweiler and a Leonberger.');
+    assert.deepEqual(p.map(x=>[...x.species.names].sort()),[['arctic wolf','red wolf'],['arctic wolf','red wolf'],['rottweiler'],['Leonberger']]);
+    p=compiled.read('Three anthro canines. The first two are rottweilers. The third is a red wolf.');
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['rottweiler'],['red wolf']]);
+    for(const seed of seeds){const rows=requested(roll(compiled,'Two anthro canines walk in. One is a rottweiler, the other is a red wolf.',seed));assert.equal(rows.length,2);checkRow(rows[0],['rottweiler'],'anthro');checkRow(rows[1],['red wolf'],'anthro')}
+});
+test('"these are my roommates" and "those two" point back instead of adding people',()=>{
+    let p=compiled.read('Two anthro wolves walk in. These are my roommates. Those two are both freshmen.');
+    assert.equal(p.length,2);
+    for(const x of p){assert.equal(x.tier,'student');assert.ok(x.contains.standingAge.includes('freshman'))}
+    p=compiled.read('Four anthro canines. Two of them are rottweilers, and those two are aged 22 to 23. The other two of them, the bigger roommates, are red wolves.');
+    assert.equal(p.length,4);
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['rottweiler'],['red wolf'],['red wolf']]);
+    assert.deepEqual(p.map(x=>x.ageRange||null),[[22,23],[22,23],null,null]);
+});
+function sizedFixture(){
+    const cfg=fixture(),g=cfg.generators;
+    const lines=[];
+    for(let h=66;h<=96;h+=2)for(const w of [2000,4000,6000,8000,10000,12000]){if(Math.abs((h-66)/30-(w-2000)/10000)<0.35)lines.push(w.toLocaleString('en-US')+' lb, '+Math.floor(h/12)+' ft'+(h%12?' '+(h%12)+' in':'')+' tall, 4 ft wide')}
+    g.anthroSize=list(lines);
+    g.anthroBody={type:'body',source:'anthroSize'};
+    g.feralSize=list(['60,000 lb, 9 ft tall, 12 ft wide','90,000 lb, 11 ft tall, 14 ft wide','150,000 lb, 13 ft tall, 16 ft wide']);
+    g.feralBody={type:'body',source:'feralSize'};
+    g.speciesanthro.expand=Object.fromEntries(Object.keys(g.speciesanthro.items).map(s=>[s,s+' | Body: {anthroBody}']));
+    g.speciesferal.expand=Object.fromEntries(Object.keys(g.speciesferal.items).map(s=>[s,s+' | Body: {feralBody}']));
+    cfg.requests.sizeBounds={populations:{student:['students','undergraduates'],faculty:['professors']}};
+    cfg.requests.fields.push({match:'\\b7\\s*(?:ft|feet)\\b',contains:{anthroSize:'7 ft tall'}});
+    return {cfg,lines};
+}
+const bodyOf=line=>{const m=/Body: ([\d,]+) lb, (\d+) ft(?: (\d+) in)? tall/.exec(line);return m&&{w:Number(m[1].replace(/,/g,'')),h:Number(m[2])+Number(m[3]||0)/12}};
+test('height and weight bounds keep requested rows inside them',()=>{
+    const {cfg}=sizedFixture(),c=compileCast(cfg);
+    for(const [message,ok] of [
+        ['An anthro wolf student at least 7 ft tall.',b=>b.h>=7],
+        ['An anthro wolf student, 7 feet tall at minimum.',b=>b.h>=7],
+        ['An anthro wolf student under 4,000 lb.',b=>b.w<=4000],
+        ['An anthro wolf student between 6 and 7 ft tall.',b=>b.h>=6&&b.h<=7],
+        ['An anthro wolf student, 7ft+ and over 9,000 lb.',b=>b.h>=7&&b.w>=9000],
+    ]){
+        const heights=new Set();
+        for(const seed of seeds){const r=requested(roll(c,message,seed));assert.equal(r.length,1,message);const b=bodyOf(r[0]);assert.ok(b&&ok(b),message+': '+r[0]);heights.add(b.h)}
+        if(/minimum|least/.test(message))assert.ok(heights.size>1,'a minimum is not an exact height: '+message);
+    }
+});
+test('"taller than 90% of students" is measured against the tier\'s own rows, and an impossible bound gets the closest roll',()=>{
+    const {cfg}=sizedFixture(),c=compileCast(cfg);
+    const plain=[];
+    for(let i=0;i<300;i++){const r=requested(roll(c,'An anthro wolf student.','plain-'+i))[0];plain.push(bodyOf(r).h)}
+    plain.sort((a,b)=>a-b);
+    const p80=plain[Math.floor(plain.length*0.8)];
+    for(const seed of seeds){
+        const b=bodyOf(requested(roll(c,'An anthro wolf student taller and fatter than 90% of students.',seed))[0]);
+        assert.ok(b.h>=p80,'taller than most: '+b.h);
+        const f=bodyOf(requested(roll(c,'A feral wolf student over 500,000 lb.',seed))[0]);
+        assert.equal(f.w,150000);
+    }
+    const p=c.read('Two anthro wolf students. Both are bigger than most students.');
+    assert.equal(p.length,2);
+    for(const x of p)assert.deepEqual(x.bounds.pct,{hAbove:0.5,wAbove:0.5});
+});
