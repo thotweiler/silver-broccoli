@@ -834,3 +834,15 @@ test('"taller than 90% of students" is measured against the tier\'s own rows, an
     assert.equal(p.length,2);
     for(const x of p)assert.deepEqual(x.bounds.pct,{hAbove:0.5,wAbove:0.5});
 });
+test('a cast\'s size words and "fatter than average" ask for more than the median',()=>{
+    const {cfg}=sizedFixture();
+    cfg.requests.sizeBounds.words=[{match:"(?<![\\w'’-])(?:(?:quite|very)\\s+)*fat(?![\\w'’-])(?!\\s+play\\b)",pct:{wAbove:0.5}}];
+    const c=compileCast(cfg);
+    const plain=[];
+    for(let i=0;i<300;i++)plain.push(bodyOf(requested(roll(c,'An anthro wolf student.','m-'+i))[0]).w);
+    plain.sort((a,b)=>a-b);
+    const median=plain[Math.floor(plain.length/2)];
+    for(const message of ['An anthro wolf student, quite fat.','An anthro wolf student fatter than average.'])
+        for(const seed of seeds)assert.ok(bodyOf(requested(roll(c,message,seed))[0]).w>=median,message);
+    assert.equal(c.read('An anthro wolf student into fat play.')[0].bounds,undefined);
+});

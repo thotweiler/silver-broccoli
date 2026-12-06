@@ -176,7 +176,10 @@ professor walks in."), but a role said of them doesn't ("Each of them is a fresh
 "7 feet tall at minimum", "7ft+", "under 4,000 lb", "between 6 and 7 ft tall", "weighs 11,700 lb"
 (that weight, or as near as the rows come; "weighs about" allows 5% either way), and shares of
 a population: "taller and fatter than 90% of undergraduates", "bigger than most students",
-"shorter than nearly all professors". `populations` names each tier's words for its people
+"shorter than nearly all professors", "fatter than average". `words` lets a cast give its own size words
+a bound (`[{"match": "(?:quite\\s+)?fat", "pct": {"wAbove": 0.5}}]` makes "quite fat" heavier than the
+median), with `pct` (`hAbove`, `hBelow`, `wAbove`, `wBelow` as shares) or `hMin`, `hMax`, `wMin`, `wMax`
+(feet and pounds). `populations` names each tier's words for its people
 (`{"student": ["undergraduates", "students"], "faculty": ["professors"]}`); without one the
 person's own tier is used. A share is measured against 400 of that tier's ordinary rows, sampled
 once with a fixed seed, for the form the row comes out as. Rolls then keep to branches and size

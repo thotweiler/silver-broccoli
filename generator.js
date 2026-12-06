@@ -260,8 +260,8 @@ const MAX_AFTER = new RegExp(`^${UNIT_TAIL}\\s*,?\\s*(?:at\\s+(?:the\\s+)?most|a
 const COMPARE = '(taller|shorter|fatter|thinner|heavier|lighter|bigger|smaller|larger|wider)';
 const COMPARE_LEAD = `(?:(?:much|far|way|a\\s+lot|significantly|considerably|noticeably|even)\\s+)?${COMPARE}(?:\\s*(?:,|and|or|&|\\/)\\s*${COMPARE})?\\s+than\\s+`;
 const PERCENT_TEXT = new RegExp(`${COMPARE_LEAD}(?:(?:>|over|more\\s+than|about|around|roughly|approximately|~|at\\s+least|nearly|almost)\\s*)?(\\d{1,2}(?:\\.\\d+)?)\\s*(?:%|percent|per\\s+cent)(?:\\s+of)?((?:\\s+(?:the|all|other|our|my|every))*)(?:\\s+([\\w'’-]+))?`, 'gi');
-const SHARE_TEXT = new RegExp(`${COMPARE_LEAD}(most|almost\\s+(?:all|every(?:one|body)?)|nearly\\s+(?:all|every(?:one|body)?)|virtually\\s+(?:all|every(?:one|body)?)|(?:every|any)(?:one|body)\\s+else|all\\s+(?:the\\s+)?others?|everyone|everybody)(?:\\s+(?:of\\s+)?(?:the\\s+)?(?:other\\s+)?([\\w'’-]+))?`, 'gi');
-const SHARE_WORDS = [[/^most$/i, 0.5], [/^(?:almost|nearly|virtually)\s/i, 0.9], [/./, 0.99]];
+const SHARE_TEXT = new RegExp(`${COMPARE_LEAD}((?:the\\s+)?(?:average|usual|norm|typical)|most|almost\\s+(?:all|every(?:one|body)?)|nearly\\s+(?:all|every(?:one|body)?)|virtually\\s+(?:all|every(?:one|body)?)|(?:every|any)(?:one|body)\\s+else|all\\s+(?:the\\s+)?others?|everyone|everybody)(?:\\s+(?:of\\s+)?(?:the\\s+)?(?:other\\s+)?([\\w'’-]+))?`, 'gi');
+const SHARE_WORDS = [[/^(?:most|(?:the\s+)?(?:average|usual|norm|typical))$/i, 0.5], [/^(?:almost|nearly|virtually)\s/i, 0.9], [/./, 0.99]];
 
 const cloneBounds = b => b && { ...b, pct: { ...(b.pct || {}) } };
 function mergeBounds(a, b) {
@@ -277,8 +277,12 @@ function mergeBounds(a, b) {
 }
 
 /** Every height or weight bound a sentence asks for, with where it sits in the sentence. */
-function findBounds(sentence, populationOf) {
+function findBounds(sentence, populationOf, words = []) {
     const out = [];
+    // the cast's own words for size, like "quite fat" for heavier than average
+    for (const { re, bounds } of words) {
+        for (const m of sentence.matchAll(re)) out.push({ start: m.index, end: m.index + m[0].length, bounds: cloneBounds(bounds) });
+    }
     const measures = [];
     for (const m of sentence.matchAll(HEIGHT_TEXT)) {
         measures.push({ start: m.index, end: m.index + m[0].length, kind: 'h', value: smallNumber(m[1]) + Number(m[2] || 0) / 12 });
@@ -509,6 +513,18 @@ function compileRequests(spec, defs, noteRefs) {
         }
     }
     const populationOf = word => (word && populations.get(word.toLowerCase())) || null;
+    // sizeBounds.words: [{"match": "...", "pct": {"wAbove": 0.5}}] or with hMin/hMax/wMin/wMax
+    const sizeWords = (spec.sizeBounds?.words || []).map((w, n) => {
+        const at = `${path}.sizeBounds.words[${n}]`;
+        if (typeof w?.match !== 'string') fail(at, 'needs a match pattern');
+        let re;
+        try { re = new RegExp(w.match, 'gi'); } catch (err) { fail(at, err.message); }
+        const pct = w.pct || {};
+        if (Object.entries(pct).some(([k, v]) => !['hAbove', 'hBelow', 'wAbove', 'wBelow'].includes(k) || !(v >= 0 && v <= 1))) fail(at, 'pct takes hAbove, hBelow, wAbove or wBelow between 0 and 1');
+        const bounds = { pct: { ...pct } };
+        for (const k of ['hMin', 'hMax', 'wMin', 'wMax']) if (w[k] != null) bounds[k] = Number(w[k]);
+        return { re, bounds };
+    });
 
     // Words that point back at people already asked for: "two of them", "the other two",
     // "those two", "they", "my roommates". A group of two or more is what they point into.
@@ -646,7 +662,7 @@ function compileRequests(spec, defs, noteRefs) {
                 }
             }
             if (spec.sizeBounds) {
-                for (const b of findBounds(sentence, populationOf)) {
+                for (const b of findBounds(sentence, populationOf, sizeWords)) {
                     // "7 feet tall at minimum" is a bound, not an exact 7 ft or a word for big.
                     for (let j = found.length - 1; j >= 0; j--) {
                         const f = found[j];
