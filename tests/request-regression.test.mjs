@@ -846,3 +846,51 @@ test('a cast\'s size words and "fatter than average" ask for more than the media
         for(const seed of seeds)assert.ok(bodyOf(requested(roll(c,message,seed))[0]).w>=median,message);
     assert.equal(c.read('An anthro wolf student into fat play.')[0].bounds,undefined);
 });
+test('numbered blocks: "The first roommate: … (he\'s an anthro X) … Freshman. Age between …" each describe one person',()=>{
+    const msg=[
+        'OOC: Player is a freshman in the lottery. Generate 3 character cards for his roommates.',
+        'The first roommate: freshman. Is aged between 26 and 32 (he\'s an anthro rottweiler).',
+        'The second roommate: age between 21 and 24. They\'re an anthro red wolf.',
+        'The third roommate: he\'s feral, a freshman. He is an arctic wolf.',
+    ].join('\n\n');
+    const p=compiled.read(msg,'Player');
+    assert.equal(p.length,3);
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['red wolf'],['arctic wolf']]);
+    assert.deepEqual(p.map(x=>x.ageRange||null),[[26,32],[21,24],null]);
+    assert.ok(p[0].contains.standingAge.includes('freshman'));
+    assert.ok(p[2].contains.standingAge.includes('freshman'));
+    assert.deepEqual([...p[2].species.forms],['feral']);
+    // the player's own name is not a newcomer
+    assert.equal(compiled.read('Player is a freshman. Two anthro wolves walk in.','Player').length,2);
+    // "he's talking to a hyena" is someone else
+    assert.equal(compiled.read("Two anthro wolves walk in. The first one: he's talking to a hyena.").length,3);
+});
+test('"taller than 90% of his breed" is measured against his own species',()=>{
+    const {cfg}=sizedFixture(),g=cfg.generators;
+    g.smallSize=list(['2,000 lb, 5 ft 6 in tall, 3 ft wide','2,500 lb, 5 ft 8 in tall, 3 ft wide','3,000 lb, 5 ft 10 in tall, 3 ft wide','3,500 lb, 6 ft tall, 3 ft wide']);
+    g.smallBody={type:'body',source:'smallSize'};
+    g.speciesanthro.expand.rottweiler='rottweiler | Body: {smallBody}';
+    const c=compileCast(cfg);
+    for(const seed of seeds){
+        const b=bodyOf(requested(roll(c,'An anthro rottweiler student, taller and heavier than 90% of his breed.',seed))[0]);
+        assert.ok(b.h>=5+10/12&&b.w>=3000,'his own breed: '+JSON.stringify(b));
+        const w=bodyOf(requested(roll(c,'An anthro rottweiler student who weighs >90% more than the average for his breed.',seed))[0]);
+        assert.ok(w.w>=3000,'"90% more than the average for his breed": '+w.w);
+    }
+});
+test('a list alias asks for one of its entries on top of the rolled ones',()=>{
+    const cfg=fixture();
+    cfg.generators.interests={type:'choose',count:2,join:', ',items:['chess','philosophy','history','boxing','wrestling','hiking','cooking','gaming']};
+    cfg.rowResolution.academic=false;
+    cfg.requests.rows.student=cfg.requests.rows.student+' | Interests: {interests}';
+    cfg.requests.tagFields={interests:{mode:'append',patterns:['\\b(?:enjoys|has)\\s+([^.!?;\\n]+)'],aliases:{'intellectual interests':['chess','philosophy','history']}}};
+    const c=compileCast(cfg);
+    for(const seed of seeds){
+        const r=requested(roll(c,'An anthro wolf student. Enjoys boxing and wrestling, but has intellectual interests as well.',seed))[0];
+        const got=field(r,'Interests').split(', ');
+        assert.equal(got.length,5,r);
+        assert.ok(got.includes('boxing')&&got.includes('wrestling'));
+        assert.ok(got.some(x=>['chess','philosophy','history'].includes(x)));
+        assert.equal(new Set(got).size,got.length);
+    }
+});

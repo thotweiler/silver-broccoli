@@ -170,12 +170,20 @@ named. Whatever the sentence says goes to those people instead of adding new one
 species after one of these gives one species to each, in order ("They should be a Samoyed, an
 arctic wolf, a Tibetan mastiff and a malamute."), and a single plural one goes to all of them
 ("Two of them are wolves."). Someone new in the same sentence still comes in ("They watch as a
-professor walks in."), but a role said of them doesn't ("Each of them is a freshman.").
+professor walks in."), but a role said of them doesn't ("Each of them is a freshman."). Numbered
+blocks work the same way: "The first roommate: wiping level 4. Weighs more than 90% of his breed
+(he's an anthro Tibetan mastiff). Freshman. Enjoys boxing. Age between 26 and 32." A sentence that
+names nobody goes on about whoever was just being described, "he's" and "they're" right after one
+person mean him, and a species after one of these has to be what he is ("he's an anthro mastiff"),
+not someone he's with ("he's talking to a hyena"). What the player says about himself ("James is
+a freshman", with the player's name from the render) describes nobody.
 
 `requests.sizeBounds` (1.10.0) turns sizes into bounds the body rolls keep to: "at least 7 ft",
 "7 feet tall at minimum", "7ft+", "under 4,000 lb", "between 6 and 7 ft tall", "weighs 11,700 lb"
-(that weight, or as near as the rows come; "weighs about" allows 5% either way), and shares of
-a population: "taller and fatter than 90% of undergraduates", "bigger than most students",
+or "a freshman anthro canine, 11,700 lb and 8 ft tall" (that weight, or as near as the rows come;
+"weighs about" allows 5% either way), and shares of a population: "taller and fatter than 90% of
+undergraduates", "taller than 90% of his breed" (his own species' rows), "weighs >90% more than the
+average for his breed" (read the same way), "bigger than most students",
 "shorter than nearly all professors", "fatter than average". `words` lets a cast give its own size words
 a bound (`[{"match": "(?:quite\\s+)?fat", "pct": {"wAbove": 0.5}}]` makes "quite fat" heavier than the
 median), with `pct` (`hAbove`, `hBelow`, `wAbove`, `wBelow` as shares) or `hMin`, `hMax`, `wMin`, `wMax`
@@ -199,7 +207,9 @@ Tier words in `requests.tiers` pick a tier; otherwise `tierRoll` rolls one, or t
 Casts opt in through `requests.tagFields`. Each key names an existing list or choose
 generator. A pattern is a regular expression whose first capture contains the requested
 text. Exact whole table entries and configured aliases are matched case-insensitively.
-Aliases must point to actual entries in that generator. For example:
+Aliases must point to actual entries in that generator. An alias can also be a list of entries
+(append mode, choose generators), which asks for one of them on top of the rolled ones:
+`"intellectual interests": ["chess", "philosophy", "history"]`. For example:
 
 ```json
 {

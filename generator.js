@@ -259,8 +259,10 @@ const MIN_AFTER = new RegExp(`^${UNIT_TAIL}\\s*,?\\s*(?:at\\s+(?:a\\s+|the\\s+)?
 const MAX_AFTER = new RegExp(`^${UNIT_TAIL}\\s*,?\\s*(?:at\\s+(?:the\\s+)?most|at\\s+(?:a\\s+|the\\s+)?maximum|maximum|max\\.?|or\\s+(?:shorter|less|under|below|lighter|smaller|lower)|and\\s+(?:under|below|shorter|lighter))(?![\\w'’-])`, 'i');
 const COMPARE = '(taller|shorter|fatter|thinner|heavier|lighter|bigger|smaller|larger|wider)';
 const COMPARE_LEAD = `(?:(?:much|far|way|a\\s+lot|significantly|considerably|noticeably|even)\\s+)?${COMPARE}(?:\\s*(?:,|and|or|&|\\/)\\s*${COMPARE})?\\s+than\\s+`;
-const PERCENT_TEXT = new RegExp(`${COMPARE_LEAD}(?:(?:>|over|more\\s+than|about|around|roughly|approximately|~|at\\s+least|nearly|almost)\\s*)?(\\d{1,2}(?:\\.\\d+)?)\\s*(?:%|percent|per\\s+cent)(?:\\s+of)?((?:\\s+(?:the|all|other|our|my|every))*)(?:\\s+([\\w'’-]+))?`, 'gi');
+const PERCENT_TEXT = new RegExp(`${COMPARE_LEAD}(?:(?:>|over|more\\s+than|about|around|roughly|approximately|~|at\\s+least|nearly|almost)\\s*)?(\\d{1,2}(?:\\.\\d+)?)\\s*(?:%|percent|per\\s+cent)(?:\\s+of)?((?:\\s+(?:the|all|other|our|my|every|their|his|its|her))*)(?:\\s+([\\w'’-]+))?`, 'gi');
 const SHARE_TEXT = new RegExp(`${COMPARE_LEAD}((?:the\\s+)?(?:average|usual|norm|typical)|most|almost\\s+(?:all|every(?:one|body)?)|nearly\\s+(?:all|every(?:one|body)?)|virtually\\s+(?:all|every(?:one|body)?)|(?:every|any)(?:one|body)\\s+else|all\\s+(?:the\\s+)?others?|everyone|everybody)(?:\\s+(?:of\\s+)?(?:the\\s+)?(?:other\\s+)?([\\w'’-]+))?`, 'gi');
+// "weighs >90% more than the average for his breed": read as above 90% of his breed
+const PERCENT_MORE = new RegExp(`\\b(weighs?|weighing|stands?|is|he['’]s)?\\s*(?:(?:>|over|more\\s+than|at\\s+least|about|around|~)\\s*)?(\\d{1,2}(?:\\.\\d+)?)\\s*(?:%|percent|per\\s+cent)\\s+(more|heavier|fatter|bigger|larger|taller|bulkier)\\s+than\\s+(?:the\\s+)?(?:average|norm|typical|usual)(?:\\s+(?:for|of|in)\\s+(?:(?:the|their|his|its|her|all|an?)\\s+)*([\\w'’-]+))?`, 'gi');
 const SHARE_WORDS = [[/^(?:most|(?:the\s+)?(?:average|usual|norm|typical))$/i, 0.5], [/^(?:almost|nearly|virtually)\s/i, 0.9], [/./, 0.99]];
 
 const cloneBounds = b => b && { ...b, pct: { ...(b.pct || {}) } };
@@ -305,6 +307,10 @@ function findBounds(sentence, populationOf, words = []) {
             bounds = { wMin: x.value - give, wMax: x.value + give };
             start -= m[0].length;
         }
+        else if (x.kind === 'w' && (/(?:\b(?:is|was|['’]s|at|and)|,)\s*$/i.test(before) || /^\s*(?:,|and)\s*\d+\s*(?:ft|feet|foot|['’])/i.test(after)) && !RANGE_BEFORE.test(before)) {
+            // "a freshman anthro canine, 11,700 lb and 8 ft tall": his weight
+            bounds = { wMin: x.value, wMax: x.value };
+        }
         else if ((m = RANGE_BEFORE.exec(before)) && (/^between\b/i.test(m[0]) || !/\band\s*$/i.test(m[0]))) {
             // "between 7 and 8 ft", "7-8 ft", "9,000 to 11,000 lb": the first number takes the second's unit
             let first = smallNumber(m[1]);
@@ -334,6 +340,13 @@ function findBounds(sentence, populationOf, words = []) {
     for (const m of sentence.matchAll(PERCENT_TEXT)) {
         const p = Math.min(99, Number(m[3])) / 100;
         out.push({ start: m.index, end: m.index + m[0].length, bounds: { pct: share(p, [m[1], m[2]]), population: populationOf(m[5]) } });
+    }
+    for (const m of sentence.matchAll(PERCENT_MORE)) {
+        if (out.some(o => o.start < m.index + m[0].length && o.end > m.index && o.bounds.pct && Object.keys(o.bounds.pct).length)) continue;
+        const p = Math.min(99, Number(m[2])) / 100;
+        const how = m[3].toLowerCase();
+        const dims = how === 'more' ? (/^weigh/i.test(m[1] || '') ? ['heavier'] : /^stand/i.test(m[1] || '') ? ['taller'] : ['bigger']) : [how === 'bulkier' ? 'heavier' : how];
+        out.push({ start: m.index, end: m.index + m[0].length, bounds: { pct: share(p, dims), population: populationOf(m[4]) } });
     }
     for (const m of sentence.matchAll(SHARE_TEXT)) {
         const p = SHARE_WORDS.find(([re]) => re.test(m[3]))[1];
@@ -428,10 +441,14 @@ function compileRequests(spec, defs, noteRefs) {
             fail(path, 'tagFields: invalid mode for ' + key);
         const values = itemsOf(d.like && !d.items ? d.like : key);
         const words = new Map(values.map(v => [v.toLowerCase(), v]));
-        for (const [alias, value] of Object.entries(config.aliases || {})) {
-            if (!values.includes(value)) fail(path, 'tagFields: alias for ' + key + ' names unknown item ' + value);
+        for (const [alias, raw] of Object.entries(config.aliases || {})) {
+            // An alias can name one entry, or a list of entries meaning "one of these": "intellectual interests".
+            const list = Array.isArray(raw);
+            if (list && (mode !== 'append' || d.type !== 'choose')) fail(path, 'tagFields: a list alias for ' + key + ' needs a choose generator in append mode');
+            for (const v of [].concat(raw)) if (!values.includes(v)) fail(path, 'tagFields: alias for ' + key + ' names unknown item ' + v);
+            const value = list ? { anyOf: [...raw] } : raw;
             const lower = alias.toLowerCase();
-            if (words.has(lower) && words.get(lower) !== value) fail(path, 'tagFields: ambiguous alias ' + alias);
+            if (words.has(lower) && JSON.stringify(words.get(lower)) !== JSON.stringify(value)) fail(path, 'tagFields: ambiguous alias ' + alias);
             words.set(lower, value);
         }
         const terms = [...words.keys()].sort((a, b) => b.length - a.length);
@@ -465,7 +482,7 @@ function compileRequests(spec, defs, noteRefs) {
     const continues = /^\s*(?:he|he's|he is|his|him)\b/i;
     const max = spec.maxPeople || 6;
     // Opt-in: age intervals are constraints, not extra people or exact ages.
-    const agePattern = /\b(?:between\s+(?:the\s+)?ages?\s+(\d{2})\s+and\s+(\d{2})|(?:ages?|aged)\s+(\d{2})\s*(?:[-–—]|to)\s*(\d{2})|between\s+(\d{2})\s+and\s+(\d{2})\s+years?\s+old)\b/gi;
+    const agePattern = /\b(?:between\s+(?:the\s+)?ages?\s+(\d{2})\s+and\s+(\d{2})|(?:ages?|aged)\s+(\d{2})\s*(?:[-–—]|to)\s*(\d{2})|between\s+(\d{2})\s+and\s+(\d{2})\s+years?\s+old|(?:ages?|aged)\s*:?\s*(?:between|from)\s+(\d{2})\s+(?:and|to)\s+(\d{2}))\b/gi;
     if (spec.ageBounds) {
         for (const [group,type] of [['listGenerators','list'],['rangeGenerators','range']]) {
             if (!Array.isArray(spec.ageBounds[group]) || spec.ageBounds[group].some(k => defs[k]?.type !== type))
@@ -512,7 +529,8 @@ function compileRequests(spec, defs, noteRefs) {
             [].concat(words).forEach(w => populations.set(String(w).toLowerCase(), tier));
         }
     }
-    const populationOf = word => (word && populations.get(word.toLowerCase())) || null;
+    // "than 90% of his breed": measured against his own species
+    const populationOf = word => !word ? null : /^(?:breed|breeds|species|kind|type)$/i.test(word) ? '#species' : populations.get(word.toLowerCase()) || null;
     // sizeBounds.words: [{"match": "...", "pct": {"wAbove": 0.5}}] or with hMin/hMax/wMin/wMax
     const sizeWords = (spec.sizeBounds?.words || []).map((w, n) => {
         const at = `${path}.sizeBounds.words[${n}]`;
@@ -545,6 +563,7 @@ function compileRequests(spec, defs, noteRefs) {
         ['both', new RegExp(`^both${OF_THEM}?(?![\\w'’-])`, 'i'), 2],
         ['all', new RegExp(`^(?:all|each|every\\s+one)(?:\\s+${N})?${OF_THEM}?(?![\\w'’-])`, 'i')],
         ['group', /^(?:they|these|those)(?:['’](?:re|ve|ll|d))?(?![\w'’-])/i, null],
+        ['he', /^(?:he|he['’](?:s|ll|d)|his|him)(?![\w'’-])/i, null],
     ];
     const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
     const clauseStart = /(?:^|[,;:(—–]|\b(?:and|but|while|whereas|though|although|that|so|because|since|as|then)\b)[\s*_(]*/gi;
@@ -580,7 +599,11 @@ function compileRequests(spec, defs, noteRefs) {
         const out = [];
         for (const r of refs) {
             let targets = null;
-            if (r.kind === 'some') {
+            // one person can only be "he" or "the first"
+            if (group.length < 2 && !['he', 'index'].includes(r.kind)) continue;
+            if (r.kind === 'he') {
+                targets = focus?.length === 1 ? focus : group.length === 1 ? group : null;
+            } else if (r.kind === 'some') {
                 const free = group.filter(p => !taken.has(p));
                 if (r.n && free.length >= r.n) targets = free.slice(0, r.n);
             } else if (r.kind === 'other') {
@@ -597,6 +620,10 @@ function compileRequests(spec, defs, noteRefs) {
                 targets = focus?.length === 2 ? focus : group.length === 2 ? group : null;
             } else if (r.kind === 'all') {
                 targets = r.n == null || r.n === group.length ? group : null;
+            } else if (focus && focus.length < group.length) {
+                // "they" right after "the second roommate" is him; a list that fits the whole group can still take it
+                targets = focus;
+                r.alt = group;
             } else targets = group;
             if (!targets?.length) continue;
             if (['some', 'other', 'ends', 'index'].includes(r.kind)) targets.forEach(p => taken.add(p));
@@ -606,8 +633,12 @@ function compileRequests(spec, defs, noteRefs) {
         return { refs: out, state: { focus, taken } };
     }
 
-    function read(message) {
+    const isWhat = new RegExp("^(?:\\s*,)?\\s*(?:(?:is|are|was|were|be|['’]s|['’]re|should\\s+be|will\\s+be|would\\s+be|must\\s+be|ha(?:s|ve)\\s+to\\s+be|looks?\\s+like|seems?\\s+(?:like|to\\s+be)|turns?\\s+out\\s+to\\s+be|both|all|each|also|just|still|really)\\s+)*(?:(?:a|an|one|two|three|four|five|six|[1-6])\\s+)?(?:(?!(?:with|to|for|beside|next|near|by|and|or|from|behind|of|at|on|in|into|onto|over|under|like|than|talking|looking|sitting|standing|lying|watching|holding|carrying|followed|joined)\\b)[\\w'’-]+,?\\s+){0,6}$", 'i');
+    function read(message, player) {
         const people = [];
+        const name = typeof player === 'string' && player.trim() && player.trim() !== 'the player' ? player.trim() : null;
+        const playerSelf = name ? new RegExp(`\\b${escapeRe(name)}(?:['’]s|\\s+(?:is|was|will\\s+be|becomes))\\s+(?:(?:a|an|also|still|now|just)\\s+)*(?:[\\w'’-]+\\s+){0,2}$`, 'i') : null;
+        const isSelf = before => self.test(before) || (playerSelf && playerSelf.test(before));
         let last = null;
         let lastGroup = [];
         let groupState = { focus: null, taken: new Set() };
@@ -632,7 +663,7 @@ function compileRequests(spec, defs, noteRefs) {
                     prev.word = word;
                     continue;
                 }
-                if (self.test(before)) continue;
+                if (isSelf(before)) continue;
                 const n = (before.match(count) || [])[1];
                 anchors.push({ start: m.index, end: m.index + m[0].length, word, names: new Set(names), fix: {}, count: n ? (NUMBER_WORDS[n.toLowerCase()] || Number(n)) : 1 });
             }
@@ -643,8 +674,8 @@ function compileRequests(spec, defs, noteRefs) {
             }
             if (spec.ageBounds) {
                 for (const m of sentence.matchAll(agePattern)) {
-                    const lo = Number(m[1] ?? m[3] ?? m[5]);
-                    const hi = Number(m[2] ?? m[4] ?? m[6]);
+                    const lo = Number(m[1] ?? m[3] ?? m[5] ?? m[7]);
+                    const hi = Number(m[2] ?? m[4] ?? m[6] ?? m[8]);
                     if (lo > hi) continue;
                     const end = m.index + m[0].length;
                     // A range beginning with "aged 21" is not a request for exact age 21.
@@ -674,8 +705,25 @@ function compileRequests(spec, defs, noteRefs) {
             if (spec.tagFields) found.sort((a, b) => a.start - b.start || a.end - b.end);
             // "2 of them are 21 to 24. The other 2 are huge. They should be a Samoyed, an arctic wolf, a
             // Tibetan mastiff and a malamute." describes the group just asked for instead of adding people.
-            if (spec.groupClauses && lastGroup.length > 1) {
-                const { refs, state } = resolveRefs(findRefs(sentence), lastGroup, groupState);
+            if (spec.groupClauses && lastGroup.length >= 1) {
+                // what the player says about himself ("James is a freshman", "I'm not a wolf") describes nobody here
+                // (only the player and negations: "each of them" in the cast's own skip list still describes them)
+                const notThem = before => /\b(?:i['’]?m|i\s+am)\s+(?:(?:a|an|also|still)\s+)*(?:[\w'’-]+\s+){0,2}$/i.test(before) ||
+                    (playerSelf && playerSelf.test(before)) || /\b(?:not|no|never)\s+(?:(?:a|an|any)\s+)?(?:[\w'’-]+\s+)?$/i.test(before);
+                for (let j = found.length - 1; j >= 0; j--) if (notThem(sentence.slice(0, found[j].start))) found.splice(j, 1);
+                let { refs, state } = resolveRefs(findRefs(sentence), lastGroup, groupState);
+                // A sentence that names nobody goes on about whoever was just being described:
+                // "The first roommate: wiping level 4. Freshman. Enjoys boxing. Age between 26 and 32."
+                const aboutPlayer = /^[\s*_("“]*(?:i|i['’](?:m|ve|ll|d)|my|me|we|our|us)\b/i.test(sentence) || (name && new RegExp(`^[\\s*_("“]*${escapeRe(name)}\\b`, 'i').test(sentence));
+                // Anything that could be someone new ("a freshman, 21-24", "a professor walks in") is left
+                // to the readings below.
+                // A bare "Freshman." just goes on describing him.
+                const mayBeNew = [...sentence.matchAll(loneWords)].length ||
+                    found.some(f => (f.got.form || f.got.tier) && /\b(?:a|an|another|one|two|three|four|five|six|[1-6])\s+(?:[\w'’-]+\s+){0,2}$/i.test(sentence.slice(0, f.start)));
+                if (!refs.length && !anchors.length && groupState.focus?.length && found.length && !aboutPlayer && !mayBeNew) {
+                    refs = [{ start: 0, end: 0, kind: 'recent', targets: groupState.focus }];
+                    state = groupState;
+                }
                 const lead = refs.filter(r => !anchors.length || r.start < anchors[0].start);
                 let handled = false;
                 if (refs.length && !anchors.length) {
@@ -685,14 +733,16 @@ function compileRequests(spec, defs, noteRefs) {
                     // "Each of them is a freshman" and "those two are both freshmen" say what they are.
                     const indefinite = /\b(?:a|an|another|one|two|three|four|five|six|[1-6])\s+(?:[\w'’-]+\s+){0,2}$/i;
                     const predicate = /(?<!\bthere\s)\b(?:is|are|was|were|be|been|being|become|becomes|['’]s|['’]re)\s+(?:(?:both|all|also|each|still|now|just)\s+)*(?:(?:a|an|one|two|three|four|five|six|[1-6])\s+)?(?:[\w'’-]+\s+){0,2}$/i;
+                    const said = r => /['’](?:s|re)$/i.test(sentence.slice(r.start, r.end)) ? '' : 'is ';
                     const bringsIn = f => {
                         const before = sentence.slice(0, f.start);
                         const m = indefinite.exec(before);
-                        return m && !refs.some(r => m.index >= r.start && m.index < r.end) && !predicate.test(before);
+                        const ofRef = refs.some(r => r.end <= f.start && /^(?:\s*,)?\s*(?:is|are|was|were|['’]s|['’]re)\b/i.test(said(r) ? sentence.slice(r.end, f.start) : ' is' + sentence.slice(r.end, f.start)) && isWhat.test(sentence.slice(r.end, f.start)));
+                        return m && !refs.some(r => m.index >= r.start && m.index < r.end) && !predicate.test(before) && !ofRef;
                     };
                     const lone = [...sentence.matchAll(loneWords)].map(m => ({ start: m.index, end: m.index + m[0].length }))
                         .concat(found.filter(f => (f.got.form || f.got.tier) && bringsIn(f)).map(f => ({ start: f.start, end: f.end })))
-                        .filter(a => !refs.some(r => a.start < r.end && a.end > r.start) && !self.test(sentence.slice(0, a.start)))
+                        .filter(a => !refs.some(r => a.start < r.end && a.end > r.start) && !isSelf(sentence.slice(0, a.start)))
                         .sort((a, b) => a.start - b.start);
                     const slots = refs.map(r => ({ ...r, got: [] }));
                     let fresh = null;
@@ -720,7 +770,7 @@ function compileRequests(spec, defs, noteRefs) {
                         if (people.length > firstNew) {
                             last = people[people.length - 1];
                             lastGroup = people.slice(firstNew);
-                            groupState = { focus: null, taken: new Set() };
+                            groupState = { focus: lastGroup, taken: new Set() };
                         }
                     }
                     handled = true;
@@ -749,12 +799,21 @@ function compileRequests(spec, defs, noteRefs) {
                         const next = refs[n + 1]?.start ?? Infinity;
                         const mine = made.filter(p => p.at.start >= r.start && p.at.start < next);
                         if (!mine.length) continue;
-                        const T = r.targets;
-                        const each = mine.length === T.length && mine.every(p => p.count === 1) && mine.every((p, i) => fits(T[i], p));
-                        const one = mine[0];
-                        const together = !each && mine.length === 1 && (pluralWords.has(one.at.word) || one.count === T.length || T.length === 1) && T.every(q => fits(q, one));
-                        if (!each && !together) { ok = false; break; }
-                        plan.push(() => each ? mine.forEach((p, i) => fold(T[i], p)) : T.forEach(q => fold(q, one)));
+                        // the species has to be what they are ("he's an anthro mastiff", "they should be a
+                        // Samoyed"), not someone they're with ("he's talking to a hyena")
+                        if (!isWhat.test(sentence.slice(r.end, mine[0].at.start))) { ok = false; break; }
+                        let done = false;
+                        for (const T of [r.targets, r.alt].filter(Boolean)) {
+                            const each = mine.length === T.length && mine.every(p => p.count === 1) && mine.every((p, i) => fits(T[i], p));
+                            const one = mine[0];
+                            const together = !each && mine.length === 1 && (pluralWords.has(one.at.word) || one.count === T.length || T.length === 1) && T.every(q => fits(q, one));
+                            if (!each && !together) continue;
+                            plan.push(() => each ? mine.forEach((p, i) => fold(T[i], p)) : T.forEach(q => fold(q, one)));
+                            if (T !== r.targets) state.focus = T;
+                            done = true;
+                            break;
+                        }
+                        if (!done) { ok = false; break; }
                     }
                     if (ok && plan.length && made.every(p => refs.some(r => r.start <= p.at.start))) {
                         plan.forEach(f => f());
@@ -776,7 +835,7 @@ function compileRequests(spec, defs, noteRefs) {
                 const lone = [...sentence.matchAll(loneWords)].map(m => ({ start: m.index, end: m.index + m[0].length }))
                     .concat(found.filter(f => f.got.form || f.got.tier).map(f => ({ start: f.start, end: f.end })))
                     .sort((a, b) => a.start - b.start)
-                    .filter(a => !self.test(sentence.slice(0, a.start)));
+                    .filter(a => !isSelf(sentence.slice(0, a.start)));
                 if (lone.length) {
                     const n = (sentence.slice(0, lone[0].start).match(count) || [])[1];
                     anchors = [{ start: lone[0].start, end: lone[0].end, names: null, fix: {}, count: n ? (NUMBER_WORDS[n.toLowerCase()] || Number(n)) : 1 }];
@@ -821,7 +880,7 @@ function compileRequests(spec, defs, noteRefs) {
                 if (targets.every(q => people.includes(q))) {
                     last = targets[targets.length - 1];
                     lastGroup = targets;
-                    groupState = { focus: null, taken: new Set() };
+                    groupState = { focus: targets, taken: new Set() };
                 }
             }
             if (!made.length) continue;
@@ -914,7 +973,7 @@ function compileRequests(spec, defs, noteRefs) {
                 last = people[people.length - 1] || last;
             }
             lastGroup = people.slice(firstNew);
-            groupState = { focus: null, taken: new Set() };
+            groupState = { focus: lastGroup.length ? lastGroup : null, taken: new Set() };
         }
         // "Someone notices…" or "newcomer needs a card" with nothing said about him asks for
         // nobody in particular; a row with every roll left open is what the ordinary rows are for.
@@ -1221,12 +1280,15 @@ export function compileCast(cast) {
     // The sizes of each tier's ordinary rows, sampled once, so "taller than 90% of undergraduates"
     // has a height to be taller than. Seeded, so the same cast always gives the same table.
     const sizeTables = new Map();
-    function sizeTable(tier, form) {
+    // With a species, the table is that species' own rows in that form: "taller than 90% of his breed".
+    function sizeTable(tier, form, species) {
         if (!requests?.rows?.[tier] || !form) return null;
-        if (!sizeTables.has(tier)) {
+        const id = species ? `${tier}|${form}|${species}` : tier;
+        if (!sizeTables.has(id)) {
             const table = {};
-            const ctx = newContext(seededRandom('size-table-' + tier), { player: 'the player' });
-            for (let n = 0; n < 400; n++) {
+            const ctx = newContext(seededRandom('size-table-' + id), { player: 'the player' });
+            if (species) ctx.person = { species: { names: new Set([species]), forms: new Set([form]) }, tier, fix: {}, contains: {}, add: {} };
+            for (let n = 0; n < (species ? 300 : 400); n++) {
                 ctx.newItem();
                 try { ctx.fill(requests.rows[tier], { i: 1, ordinal: '1st' }); } catch { continue; }
                 if (!ctx.lineForm || !ctx.lineDims) continue;
@@ -1235,18 +1297,21 @@ export function compileCast(cast) {
                 if (ctx.lineDims.weight > 0) t.w.push(ctx.lineDims.weight);
             }
             for (const t of Object.values(table)) { t.h.sort((a, b) => a - b); t.w.sort((a, b) => a - b); }
-            sizeTables.set(tier, table);
+            sizeTables.set(id, table);
         }
-        return sizeTables.get(tier)[form] || null;
+        return sizeTables.get(id)[form] || null;
     }
     const quantile = (sorted, p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(p * (sorted.length - 1) + 1e-9)))] : null;
-    function boundsFor(person, form, tier) {
+    function boundsFor(person, form, tier, species) {
         const b = person.bounds;
         if (!b) return null;
         const out = { hMin: b.hMin, hMax: b.hMax, wMin: b.wMin, wMax: b.wMax };
         const pct = b.pct || {};
         if (Object.keys(pct).length && form) {
-            const t = sizeTable(b.population || tier, form);
+            const only = person.species?.names?.size === 1 ? [...person.species.names][0] : null;
+            const t = b.population === '#species'
+                ? (species || only) && sizeTable(person.tier || tier, form, species || only)
+                : sizeTable(b.population || tier, form);
             if (t) {
                 const up = (k, v) => { if (v != null) out[k] = out[k] == null ? v : Math.max(out[k], v); };
                 const down = (k, v) => { if (v != null) out[k] = out[k] == null ? v : Math.min(out[k], v); };
@@ -1275,20 +1340,20 @@ export function compileCast(cast) {
         const person = ctx.person;
         if (!person?.bounds) return null;
         const onlyForm = person.species?.forms?.size === 1 ? [...person.species.forms][0] : null;
-        const each = (r, judge) => {
+        const each = (r, judge, sp) => {
             const out = [];
             for (const [f, box] of Object.entries(r)) {
                 if (f !== '*' && person.species?.forms && !person.species.forms.has(f)) continue;
-                out.push(judge(box, boundsFor(person, f === '*' ? ctx.lineForm || onlyForm : f, ctx.lineTier)));
+                out.push(judge(box, boundsFor(person, f === '*' ? ctx.lineForm || onlyForm : f, ctx.lineTier, sp || ctx.lineSpecies)));
             }
             return out;
         };
-        const accept = r => {
+        const accept = (r, sp) => {
             if (!r) return true;
-            const got = each(r, (box, b) => !b || boxFits(box, b));
+            const got = each(r, (box, b) => !b || boxFits(box, b), sp);
             return !got.length || got.some(Boolean);
         };
-        accept.score = r => (r ? Math.min(Infinity, ...each(r, shortfall)) : 0);
+        accept.score = (r, sp) => (r ? Math.min(Infinity, ...each(r, shortfall, sp)) : 0);
         return accept;
     }
     const sizeTest = (ctx, key) => {
@@ -1359,7 +1424,7 @@ export function compileCast(cast) {
                         if (v === undefined) throw new RequestMismatchError('No compatible requested species/form/size branch for ' + key);
                         return ctx.fill(v);
                     }
-                    const extra = [...new Set(want?.add?.[key] || [])].filter(v => table.values.includes(v));
+                    const extra = [...new Set((want?.add?.[key] || []).filter(v => typeof v === 'string'))].filter(v => table.values.includes(v));
                     if (extra.length) {
                         const candidates = table.values.filter(v => !extra.includes(v));
                         const rolled = within(size, t => table.pickWhere(ctx.rng, v => candidates.includes(v) && (!t || t(v))));
@@ -1442,7 +1507,17 @@ export function compileCast(cast) {
                     // Reserve requested entries first. Later explicit requests win if two
                     // requests themselves conflict; duplicates reserve only one slot.
                     const requested = [];
-                    for (const value of ctx.person?.add?.[key] || []) {
+                    const asked = ctx.person?.add?.[key] || [];
+                    // "one of these" requests ({anyOf: [...]}) go after the named ones, each taking one it can
+                    const named = asked.filter(v => typeof v === 'string');
+                    const anyOf = asked.filter(v => v && Array.isArray(v.anyOf));
+                    const seenAny = new Set();
+                    const picks = anyOf.filter(v => { const k = JSON.stringify(v.anyOf); return !seenAny.has(k) && seenAny.add(k); }).map(v => {
+                        const blockedBy = new Set(named.map(n => index.get(n)).filter(i => i !== undefined).flatMap(i => [i, ...blocks[i]]));
+                        const options = v.anyOf.map(o => index.get(o)).filter(i => i !== undefined && !blockedBy.has(i));
+                        return options.length ? entries[options[Math.floor(ctx.rng() * options.length)]][0] : null;
+                    }).filter(Boolean);
+                    for (const value of [...named, ...picks]) {
                         const i = index.get(value);
                         if (i === undefined || requested.includes(i)) continue;
                         for (let k = requested.length - 1; k >= 0; k--) {
@@ -1522,7 +1597,7 @@ export function compileCast(cast) {
                         const fits = ([form, sp]) => (!want.forms || want.forms.has(form)) && (!want.names || want.names.has(sp));
                         const accept = sizeFilter(ctx);
                         const reachOf1 = ([form, sp]) => ({ [form]: (expand[sp] && allBoxes(reachOfTemplate(expand[sp], null))) || {} });
-                        const sized = accept && Object.assign(x => accept(reachOf1(x)), { score: x => accept.score(reachOf1(x)) });
+                        const sized = accept && Object.assign(x => accept(reachOf1(x), x[1]), { score: x => accept.score(reachOf1(x), x[1]) });
                         pick = within(sized, t => table.pickWhere(ctx.rng, x => fits(x) && (!t || t(x))));
                         if (pick === undefined && cast.requests?.strictRowForms && (want.names || want.forms)) {
                             throw new RequestMismatchError('No compatible species/form in requested generator ' + key);
@@ -1531,7 +1606,7 @@ export function compileCast(cast) {
                         if (pick === undefined && want.names) pick = table.pickWhere(ctx.rng, ([, sp]) => want.names.has(sp));
                     }
                     const [form, species] = pick ?? table.values[table.index(ctx.rng)];
-                    if (ctx.lineForm == null) ctx.lineForm = form;
+                    if (ctx.lineForm == null) { ctx.lineForm = form; ctx.lineSpecies = species; }
                     const name = expand[species] ? ctx.fill(expand[species]) : species;
                     return ctx.fill(format, { form, species: name });
                 };
@@ -1761,6 +1836,7 @@ export function compileCast(cast) {
             rng,
             person: null,
             lineForm: null,
+            lineSpecies: null,
             lineDims: null,
             lineTier: null,
             used: (scope, key) => bucket(scope === 'render' ? renderUsed : lineUsed, key),
@@ -1788,6 +1864,7 @@ export function compileCast(cast) {
             newLine() {
                 lineMemo = new Map();
                 ctx.lineForm = null;
+                ctx.lineSpecies = null;
                 ctx.lineDims = null;
             },
         };
@@ -1795,7 +1872,7 @@ export function compileCast(cast) {
     }
 
     function render(rng = cryptoRandom, vars = {}, { message = '', encounterPool = 'full' } = {}) {
-        const asked = requests && message ? requests.read(message) : [];
+        const asked = requests && message ? requests.read(message, vars.player) : [];
         const wantRankUp = Boolean(rankUpRe && message && rankUpRe.test(message));
         // Requests take their opt-in layout; older casts retain the full layout.
         // Quiet scenes without requests or rank-ups need no dice. Open scenes retain a small incidental pool.
@@ -1876,6 +1953,6 @@ export function compileCast(cast) {
         description: cast.description || '',
         macro: `castdice-${cast.id}`,
         render,
-        read: message => (requests ? requests.read(message) : []),
+        read: (message, player) => (requests ? requests.read(message, player) : []),
     };
 }
