@@ -170,7 +170,11 @@ named. Whatever the sentence says goes to those people instead of adding new one
 species after one of these gives one species to each, in order ("They should be a Samoyed, an
 arctic wolf, a Tibetan mastiff and a malamute."), and a single plural one goes to all of them
 ("Two of them are wolves."). Someone new in the same sentence still comes in ("They watch as a
-professor walks in."), but a role said of them doesn't ("Each of them is a freshman."). Numbered
+professor walks in."), but a role said of them doesn't ("Each of them is a freshman."). A counted group asked for before anyone in it is described ("Generate 4 character cards. They
+will be my roommates.") is filled in by what follows, one person at a time: list items ("- 1
+roommate will be an anthro freshman Samoyed.", "2. A feral Akita, a chess nerd.") and counted
+mentions ("One will be a Samoyed, one an Akita and one a wolf, all freshmen.") each take the next
+member nobody has described yet. In prose, "another wolf walks in" is still someone new. Numbered
 blocks work the same way: "The first roommate: wiping level 4. Weighs more than 90% of his breed
 (he's an anthro Tibetan mastiff). Freshman. Enjoys boxing. Age between 26 and 32." A sentence that
 names nobody goes on about whoever was just being described, "he's" and "they're" right after one

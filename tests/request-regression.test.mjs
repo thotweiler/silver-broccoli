@@ -894,3 +894,26 @@ test('a list alias asks for one of its entries on top of the rolled ones',()=>{
         assert.equal(new Set(got).size,got.length);
     }
 });
+test('a counted group asked for first is filled in one person at a time',()=>{
+    let p=compiled.read([
+        'OOC: generate 4 character cards. They will be my roommates.',
+        '',
+        '- 1 roommate will be an anthro freshman rottweiler. (Aged 22 to 23.)',
+        '- 1 roommate will be an anthro freshman Leonberger.',
+        '- 1 roommate will be an anthro freshman red wolf.',
+        '- 1 roommate will be a feral freshman arctic wolf.',
+    ].join('\n'),'Player');
+    assert.equal(p.length,4);
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['Leonberger'],['red wolf'],['arctic wolf']]);
+    assert.deepEqual(p.map(x=>[...x.species.forms]),[['anthro'],['anthro'],['anthro'],['feral']]);
+    assert.deepEqual(p[0].ageRange,[22,23]);
+    for(const x of p)assert.ok(x.contains.standingAge.includes('freshman'));
+    p=compiled.read('Generate 3 cards for my roommates.\n1. An anthro rottweiler.\n2. A feral Leonberger.\n3. Another one will be a red wolf.');
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['Leonberger'],['red wolf']]);
+    p=compiled.read('Generate 3 cards for my roommates. One will be a rottweiler, one a Leonberger and one a red wolf, all freshmen.');
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['Leonberger'],['red wolf']]);
+    for(const x of p)assert.ok(x.contains.standingAge.includes('freshman'));
+    // people who walk in after a group are still new
+    assert.equal(compiled.read('Two students are here. A wolf and a fox walk in.').length,4);
+    assert.equal(compiled.read('Two students are here. Another wolf walks in.').length,3);
+});
