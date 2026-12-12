@@ -642,7 +642,12 @@ function compileRequests(spec, defs, noteRefs) {
         let last = null;
         let lastGroup = [];
         let groupState = { focus: null, taken: new Set() };
-        for (const sentence of String(message).replace(/<(scene-task|player-pose)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '\n').split(/(?<=[.!?;][*_)"”’']*)\s+|\n+/)) {
+        // A counted group asked for before anyone in it was described ("generate 4 character cards
+        // for my roommates") is filled in by the descriptions that follow one person at a time:
+        // "- 1 roommate will be an anthro Samoyed." takes the next member nobody has described yet.
+        let announced = null;
+        // a numbered list item ("1. An anthro Samoyed") is a list item, not a sentence ending after "1."
+        for (const sentence of String(message).replace(/<(scene-task|player-pose)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '\n').replace(/^([ \t]*)\(?\d{1,2}[.)][ \t]+/gm, '$1- ').split(/(?<=[.!?;][*_)"”’']*)\s+|\n+/)) {
             if (!sentence.trim()) continue;
             // who this sentence brings up
             let anchors = [];
@@ -966,6 +971,41 @@ function compileRequests(spec, defs, noteRefs) {
                 last = lastGroup[lastGroup.length - 1];
                 continue;
             }
+            // "- 1 roommate will be an anthro freshman Samoyed.", "One roommate is a Samoyed." or
+            // "One will be a Samoyed, one an Akita": one person at a time, into the group announced before.
+            const listItem = /^\s*(?:[-•–]|\*(?=\s))\s+/.test(sentence);
+            // in a list, "another one will be a wolf" is the next of them; in prose it's someone new
+            if (announced && made.every(p => p.count === 1) && (listItem || !/\b(?:another|a\s+new|one\s+more|an\s+extra|someone\s+else)\b/i.test(sentence))) {
+                const item = listItem;
+                let from = 0;
+                const counted = made.every(p => {
+                    const lead = sentence.slice(from, p.at.start);
+                    from = p.at.end;
+                    return /\b(?:1|one)\s+(?!of\b|more\b|other\b|another\b)(?:[\w'’-]+[\s,]+){0,7}$/i.test(lead) || /^\s*(?:1|one)\s*$/i.test(lead);
+                });
+                if ((item && made.length === 1) || counted) {
+                    const picks = [];
+                    for (const p of made) {
+                        const q = announced.members.find(m => !announced.filled.has(m) && !picks.includes(m) && fits(m, p));
+                        if (!q) break;
+                        picks.push(q);
+                    }
+                    if (picks.length === made.length) {
+                        made.forEach((p, i) => { fold(picks[i], p); announced.filled.add(picks[i]); });
+                        // ", all freshmen" after the list goes to every one of them
+                        const after = made.length > 1 ? sentence.slice(made[made.length - 1].at.end) : '';
+                        const all = /\b(?:all|both|each)(?:\s+(?:of\s+them|three|four|five|six))?\b/i.exec(after);
+                        if (all) {
+                            const at = made[made.length - 1].at.end + all.index;
+                            for (const f of found) if (f.start >= at) picks.slice(0, -1).forEach(q => merge(q, f.got));
+                        }
+                        last = picks[picks.length - 1];
+                        lastGroup = announced.members;
+                        groupState = { focus: picks, taken: new Set(announced.filled) };
+                        continue;
+                    }
+                }
+            }
             const firstNew = people.length;
             for (const p of made) {
                 delete p.at;
@@ -974,6 +1014,8 @@ function compileRequests(spec, defs, noteRefs) {
             }
             lastGroup = people.slice(firstNew);
             groupState = { focus: lastGroup.length ? lastGroup : null, taken: new Set() };
+            // a group of two or more with nobody in it described yet waits to be filled in
+            if (lastGroup.length > 1 && lastGroup.every(q => !q.species.names)) announced = { members: lastGroup, filled: new Set() };
         }
         // "Someone notices…" or "newcomer needs a card" with nothing said about him asks for
         // nobody in particular; a row with every roll left open is what the ordinary rows are for.
