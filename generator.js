@@ -300,7 +300,12 @@ function findBounds(sentence, populationOf, words = []) {
         let bounds = null, start = x.start, end = x.end, m;
         if ((m = MIN_AFTER.exec(after))) { bounds = { [lo]: x.value }; end += m[0].length; }
         else if ((m = MAX_AFTER.exec(after))) { bounds = { [hi]: x.value }; end += m[0].length; }
-        else if ((m = MIN_BEFORE.exec(before))) { bounds = { [lo]: x.value }; start -= m[0].length; }
+        else if ((m = MIN_BEFORE.exec(before))) {
+            // "over 7 feet" is more than 7 ft; "at least 7 feet" can be 7 ft
+            const past = /(?:over|above|more\s+than|upwards\s+of|taller\s+than|heavier\s+than|bigger\s+than)\s*$/i.test(m[0]);
+            bounds = { [lo]: x.value + (past ? (x.kind === 'w' ? 1 : 1 / 12) : 0) };
+            start -= m[0].length;
+        }
         else if ((m = MAX_BEFORE.exec(before))) { bounds = { [hi]: x.value }; start -= m[0].length; }
         else if (x.kind === 'w' && (m = WEIGHS_BEFORE.exec(before))) {
             const give = m[1] ? 0.05 * x.value : 0;
@@ -444,7 +449,7 @@ function compileRequests(spec, defs, noteRefs) {
         for (const [alias, raw] of Object.entries(config.aliases || {})) {
             // An alias can name one entry, or a list of entries meaning "one of these": "intellectual interests".
             const list = Array.isArray(raw);
-            if (list && (mode !== 'append' || d.type !== 'choose')) fail(path, 'tagFields: a list alias for ' + key + ' needs a choose generator in append mode');
+            if (list && !((mode === 'append' && d.type === 'choose') || (mode === 'replace' && d.type === 'list'))) fail(path, 'tagFields: a list alias for ' + key + ' needs a choose generator in append mode or a list generator in replace mode');
             for (const v of [].concat(raw)) if (!values.includes(v)) fail(path, 'tagFields: alias for ' + key + ' names unknown item ' + v);
             const value = list ? { anyOf: [...raw] } : raw;
             const lower = alias.toLowerCase();
@@ -478,7 +483,17 @@ function compileRequests(spec, defs, noteRefs) {
     }
     const loneWords = new RegExp(`(?<![\\w'’-])(${(spec.people || []).map(escapeRe).join('|') || '(?!)'})(?![\\w'’-])`, 'gi');
     const self = new RegExp(spec.self || "\\b(?:i'?m|i am)\\s+(?:a|an)\\s+(?:[\\w'’-]+\\s+){0,2}$", 'i');
-    const count = /\b(two|three|four|five|six|a couple of|a pair of|[2-6])\s+(?:[\w'’-]+\s+){0,3}$/i;
+    const count = /\b(two|three|four|five|six|a couple of|a pair of|[2-6])\s+(?:(?!(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b)[\w'’-]+\s+){0,3}$/i;
+    // "5 residents, including me" is four other people
+    const countOf = (before, after, player) => {
+        const n = (before.match(count) || [])[1];
+        let k = n ? (NUMBER_WORDS[n.toLowerCase()] || Number(n)) : 1;
+        const who = '(?:me|myself|us|him|himself' + (player ? '|' + escapeRe(player) : '') + ')';
+        if (n && new RegExp('^[\\s,(]*(?:(?:and\\s+)?(?:including|counting|with)\\s+' + who + '\\b|' + who + '\\s+included\\b)', 'i').test(after)) k = Math.max(1, k - 1);
+        return k;
+    };
+    // "Current status: housemate" on a pasted card says what someone already described is
+    const cardLabel = /^\s*[-*•]?\s*(?:current\s+status|status|standing|role|occupation|relationships?|knows\s+about\s+[\w'’-]+)\s*:/i;
     const continues = /^\s*(?:he|he's|he is|his|him)\b/i;
     const max = spec.maxPeople || 6;
     // Opt-in: age intervals are constraints, not extra people or exact ages.
@@ -646,8 +661,19 @@ function compileRequests(spec, defs, noteRefs) {
         // for my roommates") is filled in by the descriptions that follow one person at a time:
         // "- 1 roommate will be an anthro Samoyed." takes the next member nobody has described yet.
         let announced = null;
+        // "…a cabin with 5 residents including himself. Generate 4 character cards for his roommates."
+        // counts the same four again rather than four more: the undescribed people already asked for
+        const recount = (p, n, sentence) => {
+            if (!announced || p.species.names || p.species.forms) return null;
+            const open = announced.members.filter(m => !announced.filled.has(m));
+            if (n !== open.length || !open.every(m => !m.species.names && !m.species.forms && fits(m, p))) return null;
+            if (/\b(?:more|another|other|others|new|else|extra|additional)\b/i.test(sentence)) return null;
+            if (/\b(?:walks?|walked|walking|comes?|came|coming|arrives?|arrived|arriving|enters?|entered|entering|shows?\s+up|showed\s+up|joins?|joined|steps?\s+(?:in|out|up)|stepped\s+(?:in|out|up))\b/i.test(sentence)) return null;
+            return open;
+        };
         // a numbered list item ("1. An anthro Samoyed") is a list item, not a sentence ending after "1."
-        for (const sentence of String(message).replace(/<(scene-task|player-pose)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '\n').replace(/^([ \t]*)\(?\d{1,2}[.)][ \t]+/gm, '$1- ').split(/(?<=[.!?;][*_)"”’']*)\s+|\n+/)) {
+        // "Out of character:" talks about the message, not a character in it
+        for (const sentence of String(message).replace(/<(scene-task|player-pose)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '\n').replace(/\b(?:out[\s-]+of|in)[\s-]+character\b|\bOOC\b/gi, m => ' '.repeat(m.length)).replace(/^([ \t]*)\(?\d{1,2}[.)][ \t]+/gm, '$1- ').split(/(?<=[.!?;][*_)"”’']*)\s+|\n+/)) {
             if (!sentence.trim()) continue;
             // who this sentence brings up
             let anchors = [];
@@ -669,8 +695,7 @@ function compileRequests(spec, defs, noteRefs) {
                     continue;
                 }
                 if (isSelf(before)) continue;
-                const n = (before.match(count) || [])[1];
-                anchors.push({ start: m.index, end: m.index + m[0].length, word, names: new Set(names), fix: {}, count: n ? (NUMBER_WORDS[n.toLowerCase()] || Number(n)) : 1 });
+                anchors.push({ start: m.index, end: m.index + m[0].length, word, names: new Set(names), fix: {}, count: countOf(before, sentence.slice(m.index + m[0].length), name) });
             }
             const found = [];
             for (const { re, make, scan } of markers) for (const m of sentence.matchAll(re)) {
@@ -708,6 +733,19 @@ function compileRequests(spec, defs, noteRefs) {
                 }
             }
             if (spec.tagFields) found.sort((a, b) => a.start - b.start || a.end - b.end);
+            // "All 4 of them are freshman anthros" with nobody brought up yet: four people, described
+            // before anyone in them is named, who wait to be filled in one at a time.
+            if (spec.groupClauses && !lastGroup.length) {
+                const r = findRefs(sentence).find(r => ['all', 'recent', 'both', 'some'].includes(r.kind) && (r.kind === 'both' ? 2 : r.n) >= 2);
+                if (r) {
+                    const n = r.kind === 'both' ? 2 : r.n;
+                    const firstNew = people.length;
+                    for (let k = 0; k < n && people.length < max; k++) people.push({ species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} });
+                    lastGroup = people.slice(firstNew);
+                    groupState = { focus: lastGroup, taken: new Set() };
+                    if (lastGroup.length > 1) announced = { members: lastGroup, filled: new Set() };
+                }
+            }
             // "2 of them are 21 to 24. The other 2 are huge. They should be a Samoyed, an arctic wolf, a
             // Tibetan mastiff and a malamute." describes the group just asked for instead of adding people.
             if (spec.groupClauses && lastGroup.length >= 1) {
@@ -745,15 +783,14 @@ function compileRequests(spec, defs, noteRefs) {
                         const ofRef = refs.some(r => r.end <= f.start && /^(?:\s*,)?\s*(?:is|are|was|were|['’]s|['’]re)\b/i.test(said(r) ? sentence.slice(r.end, f.start) : ' is' + sentence.slice(r.end, f.start)) && isWhat.test(sentence.slice(r.end, f.start)));
                         return m && !refs.some(r => m.index >= r.start && m.index < r.end) && !predicate.test(before) && !ofRef;
                     };
-                    const lone = [...sentence.matchAll(loneWords)].map(m => ({ start: m.index, end: m.index + m[0].length }))
-                        .concat(found.filter(f => (f.got.form || f.got.tier) && bringsIn(f)).map(f => ({ start: f.start, end: f.end })))
+                    const lone = (cardLabel.test(sentence) ? [] : [...sentence.matchAll(loneWords)].map(m => ({ start: m.index, end: m.index + m[0].length }))
+                        .concat(found.filter(f => (f.got.form || f.got.tier) && bringsIn(f)).map(f => ({ start: f.start, end: f.end }))))
                         .filter(a => !refs.some(r => a.start < r.end && a.end > r.start) && !isSelf(sentence.slice(0, a.start)))
                         .sort((a, b) => a.start - b.start);
                     const slots = refs.map(r => ({ ...r, got: [] }));
                     let fresh = null;
                     if (lone.length) {
-                        const n = (sentence.slice(0, lone[0].start).match(count) || [])[1];
-                        fresh = { start: lone[0].start, end: lone[0].end, got: [], count: n ? (NUMBER_WORDS[n.toLowerCase()] || Number(n)) : 1 };
+                        fresh = { start: lone[0].start, end: lone[0].end, got: [], count: countOf(sentence.slice(0, lone[0].start), sentence.slice(lone[0].end), name) };
                         slots.push(fresh);
                     }
                     for (const f of found) {
@@ -767,6 +804,12 @@ function compileRequests(spec, defs, noteRefs) {
                     for (const s of slots) if (s !== fresh) for (const t of s.targets) s.got.forEach(g => merge(t, g));
                     groupState = state;
                     last = refs[refs.length - 1].targets.at(-1);
+                    if (fresh) {
+                        const p = { species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} };
+                        fresh.got.forEach(g => merge(p, g));
+                        const again = recount(p, fresh.count, sentence);
+                        if (again) { for (const m of again) fold(m, p); fresh = null; }
+                    }
                     if (fresh) {
                         const p = { species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} };
                         fresh.got.forEach(g => merge(p, g));
@@ -837,13 +880,12 @@ function compileRequests(spec, defs, noteRefs) {
             }
             if (!anchors.length) {
                 // nobody named by species: a role, a form or a word like "someone" still brings someone in
-                const lone = [...sentence.matchAll(loneWords)].map(m => ({ start: m.index, end: m.index + m[0].length }))
-                    .concat(found.filter(f => f.got.form || f.got.tier).map(f => ({ start: f.start, end: f.end })))
+                const lone = (cardLabel.test(sentence) ? [] : [...sentence.matchAll(loneWords)].map(m => ({ start: m.index, end: m.index + m[0].length }))
+                    .concat(found.filter(f => f.got.form || f.got.tier).map(f => ({ start: f.start, end: f.end }))))
                     .sort((a, b) => a.start - b.start)
                     .filter(a => !isSelf(sentence.slice(0, a.start)));
                 if (lone.length) {
-                    const n = (sentence.slice(0, lone[0].start).match(count) || [])[1];
-                    anchors = [{ start: lone[0].start, end: lone[0].end, names: null, fix: {}, count: n ? (NUMBER_WORDS[n.toLowerCase()] || Number(n)) : 1 }];
+                    anchors = [{ start: lone[0].start, end: lone[0].end, names: null, fix: {}, count: countOf(sentence.slice(0, lone[0].start), sentence.slice(lone[0].end), name) }];
                 }
             }
             if (!anchors.length) {
@@ -983,7 +1025,10 @@ function compileRequests(spec, defs, noteRefs) {
                     from = p.at.end;
                     return /\b(?:1|one)\s+(?!of\b|more\b|other\b|another\b)(?:[\w'’-]+[\s,]+){0,7}$/i.test(lead) || /^\s*(?:1|one)\s*$/i.test(lead);
                 });
-                if ((item && made.length === 1) || counted) {
+                // "It's / they're / those are a husky, a Doberman…" says who they are, one each
+                const named = /^\s*[*_("“]*\s*(?:it|that|this|these|those|they)\s*(?:['’]s|['’]re|is|are|was|were|will\s+be|['’]ll\s+be|should\s+be|would\s+be)\s+(?:(?:a|an|one)\s+)?$/i.test(sentence.slice(0, made[0].at.start)) &&
+                    made.length <= announced.members.filter(m => !announced.filled.has(m)).length;
+                if ((item && made.length === 1) || counted || named) {
                     const picks = [];
                     for (const p of made) {
                         const q = announced.members.find(m => !announced.filled.has(m) && !picks.includes(m) && fits(m, p));
@@ -1005,6 +1050,14 @@ function compileRequests(spec, defs, noteRefs) {
                         continue;
                     }
                 }
+            }
+            const again = made.length === 1 && recount(made[0], made[0].count, sentence);
+            if (again) {
+                for (const m of again) fold(m, made[0]);
+                last = again[again.length - 1];
+                lastGroup = announced.members;
+                groupState = { focus: lastGroup, taken: new Set() };
+                continue;
             }
             const firstNew = people.length;
             for (const p of made) {
@@ -1443,7 +1496,12 @@ export function compileCast(cast) {
                 if (def.template) table.values.forEach(v => noteRefs(key, v));
                 gens[key] = ctx => {
                     const want = ctx.person;
-                    if (want?.fix && key in want.fix) return def.template ? ctx.fill(want.fix[key]) : want.fix[key];
+                    if (want?.fix && key in want.fix) {
+                        const asked = want.fix[key];
+                        // "one of these": a weighted roll among the named entries
+                        const v = asked && Array.isArray(asked.anyOf) ? table.pickWhere(ctx.rng, x => asked.anyOf.includes(x)) : asked;
+                        if (v !== undefined) return def.template ? ctx.fill(v) : v;
+                    }
                     // A requested row with size bounds keeps to rolls that can meet them.
                     const size = sizeTest(ctx, key);
                     // A requested row must choose a compatible form BEFORE rolling

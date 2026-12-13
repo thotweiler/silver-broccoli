@@ -185,6 +185,32 @@ if(process.env.CAST_FILE){
             }
         }
     });
+    if(r.tagFields?.major?.aliases?.['something magical'])test('exported cast: four roommates described as a group before their breeds',()=>{
+        const msg=['Out of character: my housing lottery assignment is a cabin with 4 rooms and 5 residents, including me. ',
+            '',
+            "They're all majoring in something magical; all 4 of them are freshman anthros who enjoy boxing and wrestling, and they're over 7 feet tall. They're all dogs. They all have a wiping level of 4. One of them is a schemer who becomes more loyal to the group as a found family over time; another is more of a leader and also physically protective of me (if anyone from outside the group is a threat).",
+            '',
+            "It's a husky, a doberman, an akita, and a Samoyed. ",
+            '',
+            'All I want you to do is generate character cards for them. Let me know if you need more than 1 reply for that. '].join('\n');
+        const magical=new Set(r.tagFields.major.aliases['something magical']);
+        for(let seed=1;seed<=20;seed++){
+            const out=base.render(seededRandom('four-dogs-'+seed),{player:'James'},{message:msg,encounterPool:'quiet'});
+            const rows=out.split('\n').filter(l=>/^Requested \d/.test(l));
+            assert.equal(rows.length,4,out.slice(0,400));
+            rows.forEach((row,i)=>{
+                const f=k=>row.split(' | ').find(x=>x.startsWith(k+': '))?.slice(k.length+2);
+                assert.equal(f('Default'),['anthro Siberian husky','anthro Doberman','anthro Akita','anthro Samoyed'][i]);
+                assert.match(row,/^Requested \d \(student\)/);
+                const h=row.match(/Anthro: [\d,]+ lb, (\d+) ft(?: (\d+) in)? tall/);
+                assert.ok(h&&(+h[1]*12+ +(h[2]||0))>84,row.slice(0,200));
+                assert.match(f('Standing'),/freshman/);
+                assert.ok(magical.has(f('Field')),f('Field'));
+                assert.match(f('Interests'),/boxing/);assert.match(f('Interests'),/wrestling/);
+                assert.match(f('Wiping'),/packed in/);
+            });
+        }
+    });
     test('exported cast: exact opening request',()=>{
         const p=base.read('Inside, two of my roommates are already there; they must have gotten here a minute or two before me. Two anthro canines; both freshman between ages 21 and 24. They do not know each other any better than I know either of them.');
         assert.equal(p.length,2);
@@ -877,6 +903,29 @@ test('"taller than 90% of his breed" is measured against his own species',()=>{
         const w=bodyOf(requested(roll(c,'An anthro rottweiler student who weighs >90% more than the average for his breed.',seed))[0]);
         assert.ok(w.w>=3000,'"90% more than the average for his breed": '+w.w);
     }
+});
+test('a group described before anyone in it is named is filled by the names that follow',()=>{
+    // what's said about "all 4 of them" before the breeds are given goes to every one of them
+    const msg=['Out of character: my housing lottery assignment is a cabin with 4 rooms and 5 roommates, including me.',
+        '',
+        "They're all freshmen; all 4 of them are anthros, and they're over 7 feet tall. They're all canines.",
+        '',
+        "It's a rottweiler, a Leonberger, a red wolf, and an arctic wolf.",
+        '',
+        'All I want you to do is generate character cards for them.'].join('\n');
+    const p=compiled.read(msg,'James');
+    assert.equal(p.length,4);
+    assert.deepEqual(p.map(x=>[...x.species.names]),[['rottweiler'],['Leonberger'],['red wolf'],['arctic wolf']]);
+    for(const x of p){
+        assert.deepEqual([...x.species.forms],['anthro']);
+        assert.equal(x.tier,'student');
+        assert.ok(x.contains.standingAge.includes('freshman'));
+    }
+    // "Out of character" is nobody; "5 roommates, including me" is four others
+    assert.equal(compiled.read('Out of character: 5 roommates, including me. They are all canines.','James').length,4);
+    assert.equal(compiled.read('A cabin with 5 roommates including James. They are all canines.','James').length,4);
+    // the same four counted again are not four more
+    assert.equal(compiled.read('He gets a cabin with 5 roommates including himself. Generate 4 character cards for his roommates. The first roommate is a rottweiler.','James').length,4);
 });
 test('a list alias asks for one of its entries on top of the rolled ones',()=>{
     const cfg=fixture();
