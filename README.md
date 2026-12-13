@@ -182,6 +182,21 @@ person mean him, and a species after one of these has to be what he is ("he's an
 not someone he's with ("he's talking to a hyena"). What the player says about himself ("James is
 a freshman", with the player's name from the render) describes nobody.
 
+A group can also be described whole before anyone in it is named. "A cabin with 5 residents,
+including me" is four people ("including me", "including himself" or the player's name leaves him
+out, and a count reaches back only to its own number, so "4 rooms and 5 residents" is five
+residents); "all 4 of them" with nobody brought up yet is four. What's said of them next goes to
+every one of them ("They're all majoring in something magical; all 4 of them are freshman anthros
+who enjoy boxing and wrestling, and they're over 7 feet tall. They're all dogs."), and a list that
+says who they are ("It's a husky, a Doberman, an Akita and a Samoyed.") gives one to each, in
+order. The same group counted again ("Generate 4 character cards for his roommates.") is the same
+people, not four more, unless the sentence says more, other or new people, or has them arrive.
+"Out of character" and "OOC" are nobody, and "Current status: housemate" on a pasted card brings
+no one in. "Over 7 feet" is more than 7 ft; "at least 7 feet" can be 7 ft exactly.
+
+A list alias works for a list field in replace mode too: a cast can make "majoring in something
+magical" roll one of its magical majors, as interest kinds already do for interests.
+
 `requests.sizeBounds` (1.10.0) turns sizes into bounds the body rolls keep to: "at least 7 ft",
 "7 feet tall at minimum", "7ft+", "under 4,000 lb", "between 6 and 7 ft tall", "weighs 11,700 lb"
 or "a freshman anthro canine, 11,700 lb and 8 ft tall" (that weight, or as near as the rows come;
