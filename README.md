@@ -33,6 +33,9 @@ files and stays until you delete it.
 - **Last roll** shows the dice that went out with the last reply.
 - **Export** saves the cast file.
 - **Delete** removes an imported cast after confirmation.
+- A saved cast that no longer loads (an older cast this version rejects) is listed by its file with
+  the reason and a **Remove** button, which drops it from the list and deletes its file. A saved
+  cast whose file is already gone drops off the list by itself.
 - **Reload casts** rereads the files after you edit them.
 
 ### Built-in casts
