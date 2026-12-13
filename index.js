@@ -231,7 +231,7 @@ function registerAll() {
 
 async function fetchJson(url) {
     const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    if (!res.ok) throw Object.assign(new Error(`${res.status} ${res.statusText}`), { status: res.status });
     return res.json();
 }
 
@@ -256,7 +256,7 @@ async function loadAll() {
     try {
         files = await fetchJson(new URL('casts/index.json', BASE));
     } catch (e) {
-        errors.push(`casts/index.json: ${e.message}`);
+        errors.push({ text: `casts/index.json: ${e.message}` });
     }
     for (const file of files) {
         try {
@@ -267,15 +267,23 @@ async function loadAll() {
             }
             addCast(json, { source: 'built-in', file });
         } catch (e) {
-            errors.push(`casts/${file}: ${e.message}`);
+            errors.push({ text: `casts/${file}: ${e.message}` });
         }
     }
+    const gone = [];
     for (const { path } of settings().imported) {
         try {
             addCast(await fetchJson(path), { source: 'imported', path });
         } catch (e) {
-            errors.push(`${path}: ${e.message}`);
+            // A saved cast whose file is gone is dropped from the list; one that no longer loads
+            // stays listed with its error and a Remove button, since it has no card to delete it from.
+            if (e.status === 404) gone.push(path);
+            else errors.push({ text: `${path}: ${e.message}`, path });
         }
+    }
+    if (gone.length) {
+        settings().imported = settings().imported.filter(x => !gone.includes(x.path));
+        save();
     }
     for (const id of new Set([...inNew, ...inLegacy])) {
         if (id !== 'active' && !casts.has(id)) unregisterMacro(id);
@@ -382,6 +390,27 @@ async function hideBuiltin(id) {
     lastAttempt.delete(id);
     promptStatus.delete(id);
     save();
+    await loadAll();
+}
+
+// Remove a saved cast that no longer loads, by its file: drops it from the list and deletes the file.
+async function removeBroken(path) {
+    const s = settings();
+    const item = s.imported.find(x => x.path === path);
+    if (!item) return;
+    s.imported = s.imported.filter(x => x.path !== path);
+    if (item.id && !s.imported.some(x => x.id === item.id) && !builtins.has(item.id)) {
+        s.labels = s.labels.filter(x => x.id !== item.id);
+        for (const [key, lock] of Object.entries(s.locks)) if (lock.cast === item.id) delete s.locks[key];
+        s.disabled = s.disabled.filter(x => x !== item.id);
+        if (s.activeId === item.id) s.activeId = '';
+    }
+    save();
+    await fetch('/api/files/delete', {
+        method: 'POST',
+        headers: ctx().getRequestHeaders(),
+        body: JSON.stringify({ path }),
+    }).catch(() => {});
     await loadAll();
 }
 
@@ -525,7 +554,19 @@ function drawList() {
         }));
         list.append(el('div', { className: 'castgen-buttons' }, restore));
     }
-    for (const msg of errors) list.append(el('div', { className: 'castgen-error', textContent: msg }));
+    for (const { text, path } of errors) {
+        const row = el('div', { className: 'castgen-error', textContent: text });
+        if (path) {
+            const b = el('div', { className: 'menu_button menu_button_icon', title: 'Remove this saved cast' },
+                el('i', { className: 'fa-solid fa-trash-can' }), el('span', { textContent: 'Remove' }));
+            b.addEventListener('click', () => withAction(async () => {
+                if (!window.confirm('This saved cast no longer loads. Remove it and delete its file?\n' + path)) return;
+                await removeBroken(path);
+                toastr.info('Cast removed');
+            }));
+            list.append(el('div', { className: 'castgen-broken' }, row, b));
+        } else list.append(row);
+    }
     drawStatus();
     drawLock();
 }

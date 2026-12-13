@@ -79,3 +79,15 @@
 .castgen-settings .castgen-lock .castgen-locked {
     outline: 1px solid var(--SmartThemeQuoteColor, currentColor);
 }
+
+.castgen-broken {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.castgen-broken .castgen-error {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
