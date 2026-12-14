@@ -992,6 +992,23 @@ test('a cast can name details of its own for the AI reader',async()=>{
     assert.ok(extra.includes('his name if given; his tier as a word; and each of his traits'));
 });
 
+test('a roll can mark its row so the body measures on that row scale, and a part can show only on marked rows',()=>{
+    const shape={type:'body',fits:{parts:[
+        {part:'asshole',takes:'hole',size:{width:0.13},scale:{big:2}},
+        {part:'tongue',takes:'cover',size:{height:0.13},when:'big'},
+        {part:'ordinary burp',takes:'gas',per:0.5,scale:{big:1.5}},
+    ]}};
+    const make=kind=>compileCast({format:'cast-generator/1',id:'marks',name:'Marks',player:{height:5},
+        generators:{shape,w:list(['3000']),body:{type:'body',like:'shape',weight:'w',density:40,width:0.6,length:0.5},
+            kind:{type:'list',items:[kind],...(kind==='big'?{marks:['big']}:{})}},
+        layout:[{repeat:2,item:'{kind} | {body}'}]});
+    const plain=make('plain').render(seededRandom('m')).split('\n'), big=make('big').render(seededRandom('m')).split('\n');
+    for(const line of plain)assert.ok(!/tongue/.test(line),line);
+    for(const line of big)assert.match(line,/tongue covers/);
+    assert.notEqual(big[0].match(/asshole [^,]+/)[0],plain[0].match(/asshole [^,]+/)[0]);
+    assert.throws(()=>compileCast({format:'cast-generator/1',id:'bad',generators:{x:{type:'list',items:['a'],marks:'big'}},layout:['{x}']}),/marks must be a list/);
+});
+
 // ---- Requests the AI has read: one description per person ----
 import { parseRead } from '../read.js';
 const rollRead=(c,requested,seed='test',message='',encounterPool='full')=>c.render(seededRandom(seed),{player:'Player'},{message,encounterPool,requested});
@@ -1135,6 +1152,14 @@ if(process.env.CAST_FILE){
                     if(t<2){const grounded=keys(rawCast.generators['hh'+Ty+part+'Light']);for(const x of got)assert.ok(grounded.some(b=>x.startsWith(b)),`${type} ${T[t]} ${part}: ${x}`)}
                 }
                 if(t===4)assert.match(h,/Battle mode, instantly:/);
+            }
+        });
+        if(rawCast.generators.hhMireLight.marks)test('exported cast: a mire hellhound\'s oversized parts and plentiful output are in his measurements',()=>{
+            for(const seed of seeds.slice(0,8)){
+                const rows=requested(rollRead(actual,[{who:'a',text:'anthro Samoyed; strong mire hellhound; 7 ft tall; 5400 lb'},{who:'b',text:'anthro Samoyed; strong fire hellhound; 7 ft tall; 5400 lb'}],seed,'','quiet'));
+                assert.match(field(rows[0],'Anthro'),/tongue /);
+                assert.ok(!/tongue /.test(field(rows[1],'Anthro')));
+                assert.match(field(rows[0],'Hellhound'),/slimy.*especially pungent.*tongue, paws and asshole are bigger/);
             }
         });
         test('exported cast: tiers asked for by number, and a wiping level that is not a tier',()=>{
