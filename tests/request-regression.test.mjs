@@ -966,3 +966,57 @@ test('a counted group asked for first is filled in one person at a time',()=>{
     assert.equal(compiled.read('Two students are here. A wolf and a fox walk in.').length,4);
     assert.equal(compiled.read('Two students are here. Another wolf walks in.').length,3);
 });
+
+// ---- Requests the AI has read: one description per person ----
+import { parseRead } from '../read.js';
+const rollRead=(c,requested,seed='test',message='',encounterPool='full')=>c.render(seededRandom(seed),{player:'Player'},{message,encounterPool,requested});
+test('the AI\'s list reads back as one person per line, and NONE as nobody',()=>{
+    assert.deepEqual(parseRead('NONE'),[]);
+    assert.deepEqual(parseRead('<think>they say "you guys"; nobody new</think>\nNONE'),[]);
+    assert.deepEqual(parseRead('- [roommate 1 of 2] dog, freshman\n- [roommate 2 of 2] dog, freshman'),
+        [{who:'roommate 1 of 2',text:'dog, freshman'},{who:'roommate 2 of 2',text:'dog, freshman'}]);
+    assert.deepEqual(parseRead('Here you go:\n1. **[the stranger]** an anthro wolf\n2) [professor]: feral'),
+        [{who:'the stranger',text:'an anthro wolf'},{who:'professor',text:'feral'}]);
+    assert.throws(()=>parseRead('I think the player wants some dogs.'));
+});
+test('a read request rolls one row per described person, whatever words the message used',()=>{
+    const cfg=fixture();
+    for(const t of Object.keys(cfg.requests.rows))cfg.requests.rows[t]=cfg.requests.rows[t].replace('Requested {i} ('+t+')','Requested {i} ('+t+'; {who})');
+    const withWho=compileCast(cfg);
+    for(const seed of seeds.slice(0,8)){
+        const rows=requested(rollRead(withWho,[
+            {who:'roommate 1 of 3',text:'dog, freshman, over 7 feet tall'},
+            {who:'roommate 2 of 3',text:'a rottweiler or a Leonberger, feral'},
+            {who:'the stranger',text:''},
+        ],seed,'Eugh, you guys stink. Five people including me.'));
+        assert.equal(rows.length,3,rows.join('\n'));
+        assert.match(rows[0],/^Requested 1 \(student; roommate 1 of 3\)/);
+        assert.match(field(rows[0],'Default'),/(rottweiler|Leonberger)$/);
+        assert.match(rows[0],/Standing: freshman|freshman, age/);
+        assert.match(field(rows[1],'Default'),/^feral (rottweiler|Leonberger)$/);
+        assert.match(rows[2],/^Requested 3 \([a-z]+; the stranger\)/);
+    }
+    // read as asking for nobody: no Requested rows, whatever the message says
+    assert.equal(requested(rollRead(compiled,[],'test','A rottweiler walks in.')).length,0);
+    // quiet scene, nobody asked for: no dice at all
+    const adaptive=compileCast({...cast,adaptiveDice:{version:1,openLayout:cast.layout.map((_,i)=>i)}});
+    assert.equal(rollRead(adaptive,[],'test','A rottweiler walks in.','quiet'),'');
+    assert.equal(requested(rollRead(adaptive,[{who:'newcomer',text:'rottweiler'}],'test','','quiet')).length,1);
+});
+if(process.env.CAST_FILE){
+    const actual=compileCast(JSON.parse(readFileSync(process.env.CAST_FILE,'utf8')));
+    test('exported cast: four requested dogs come out as four dogs, freshmen, over 7 ft',()=>{
+        const line='dog, freshman, wiping level of 4, enjoys wrestling and boxing as interests, extremely fat, over 7 feet tall';
+        for(const seed of seeds){
+            const rows=requested(rollRead(actual,[1,2,3,4].map(n=>({who:`roommate ${n} of 4`,text:line})),seed,'','quiet'));
+            assert.equal(rows.length,4);
+            for(const r of rows){
+                assert.match(r,/^Requested \d \(student; roommate \d of 4\)/);
+                const body=r.match(/(Anthro|Feral): [\d,]+ lb, (\d+) ft(?: (\d+) in)?/);
+                assert.ok(body&&(+body[2]*12+ +(body[3]||0))>84,r.slice(0,300));
+                assert.ok(/Standing: freshman/.test(r),r.slice(0,300));
+                assert.ok(/packed in/.test(field(r,'Wiping')||''),r.slice(0,300));
+            }
+        }
+    });
+}

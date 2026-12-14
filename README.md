@@ -37,6 +37,12 @@ files and stays until you delete it.
   the reason and a **Remove** button, which drops it from the list and deletes its file. A saved
   cast whose file is already gone drops off the list by itself.
 - **Reload casts** rereads the files after you edit them.
+- **AI reads requests** (on by default): before each reply, the AI reads your message for the new
+  characters it asks for, and the dice roll a Requested row for each of them. Off, the dice match
+  words in your message instead (below).
+- **Read with** picks the connection that does that reading: the current one, or any Connection
+  Manager profile. A fast, cheap model is plenty; the narrator's own model with high reasoning
+  works too, but adds its thinking time to every reply.
 
 ### Built-in casts
 
@@ -140,6 +146,26 @@ A body rolled from `feralWeight` then always fits the standing the same row show
 steer the `once` generator, since the first roll in a row is made with the request applied.
 
 ## People your message asks for
+
+### Read by the AI (1.16.0)
+
+With **AI reads requests** on, SillyTavern runs the extension before it builds each prompt. The
+extension sends your newest message (and the Present line of the last `<state>` block, if there is
+one) to the AI with one question: which new characters does this message ask for? The AI answers
+with one line per person, a label for who he is and everything the message says about him, or
+`NONE`. Each line becomes one Requested row, rolled from what the line says with everything else
+random; a person asked for with nothing said about him gets a row with everything rolled.
+
+So the AI decides who is being asked for and how many ("5 people including me" is four, "you guys
+stink" is nobody), and the dice decide everything you didn't. A message that asks for nobody new
+gets no Requested rows, and in a quiet scene no dice at all. The reading is kept per message, so
+swiping or regenerating rolls fresh dice without asking the AI again. If the reading fails, that
+reply has no Requested rows and a warning says so; swipe to try again.
+
+The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
+`generator.js` turns the lines into people. A cast needs nothing new for it.
+
+### Read by words
 
 Every time a reply is generated, the extension reads your latest message first. A cast with a
 `requests` section turns the people the message asks for ("a feral bear", "four bears", "my

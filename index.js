@@ -3,10 +3,11 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom } from './generator.js';
+import { READ_SYSTEM, parseRead, readPrompt } from './read.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
-const DEFAULTS = { enabled: true, disabled: [], imported: [], activeId: '', labels: [], hidden: [], locks: {} };
+const DEFAULTS = { enabled: true, disabled: [], imported: [], activeId: '', labels: [], hidden: [], locks: {}, aiRead: true, readProfile: '' };
 let busy = true;
 
 /** id -> { compiled, json, source: 'built-in' | 'imported', file?, path?, error? } */
@@ -31,6 +32,85 @@ function generationStarted(type, params, dryRun) {
 function generationFinished() { generationType = undefined; }
 
 const ctx = () => SillyTavern.getContext();
+
+// ---- Requests read by the AI ----------------------------------------------------------------
+// Before each reply, the AI reads the player's newest message for the new characters it asks for
+// and writes one description per person; the dice then roll a Requested row for each of them,
+// with what he said about that person fixed and everything else rolled. Talk about people already
+// there ("you guys stink") asks for nobody, so it rolls nothing.
+const READ_TIMEOUT = 180000;
+/** player message -> { people: [{who, text}] } */
+const readCache = new Map();
+let readStatus = null;
+let readingNow = false;
+
+function sceneState(type) {
+    const chat = generationHistory(ctx().chat, type);
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const m = chat[i];
+        if (m?.is_user || m?.is_system) continue;
+        return String(m?.mes || '').match(/<state>\s*([\s\S]*?)<\/state>/i)?.[1] ?? '';
+    }
+    return '';
+}
+
+function withTimeout(promise, ms) {
+    let timer;
+    return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer in time')), ms); })])
+        .finally(() => clearTimeout(timer));
+}
+
+async function askToRead(message, type) {
+    const c = ctx();
+    const player = c.name1 || 'the player';
+    const system = READ_SYSTEM.replaceAll('{player}', player);
+    const prompt = readPrompt(message, player, sceneState(type).match(/^Present:[ \t]*(.*)$/im)?.[1]?.trim());
+    const s = settings();
+    const svc = c.ConnectionManagerRequestService;
+    readingNow = true;
+    try {
+        if (s.readProfile && svc) {
+            const res = await withTimeout(svc.sendRequest(s.readProfile, [{ role: 'system', content: system }, { role: 'user', content: prompt }], 4000,
+                { stream: false, extractData: true, includePreset: false, includeInstruct: false }), READ_TIMEOUT);
+            return parseRead(typeof res === 'string' ? res : res?.content);
+        }
+        return parseRead(await withTimeout(c.generateRaw({ systemPrompt: system, prompt, responseLength: 4000 }), READ_TIMEOUT));
+    } finally {
+        readingNow = false;
+    }
+}
+
+// SillyTavern runs this before it builds the prompt, so the dice macro finds the reading ready.
+async function readRequests(chat, contextSize, abort, type) {
+    if (type === 'quiet' || type === 'impersonate') return;
+    const s = settings();
+    const cast = casts.get(s.activeId);
+    if (!s.enabled || !s.aiRead || !cast?.compiled.takesRequests || s.disabled.includes(s.activeId)) return;
+    const message = lastPlayerMessage();
+    if (!message.trim() || readCache.get(message)?.people) return;
+    readStatus = { state: 'reading' };
+    drawStatus();
+    try {
+        const people = await askToRead(message, type);
+        readCache.set(message, { people });
+        while (readCache.size > 40) readCache.delete(readCache.keys().next().value);
+        readStatus = { state: 'done', people };
+    } catch (e) {
+        const why = e?.cause?.message || e?.message || String(e);
+        readStatus = { state: 'failed', why };
+        console.error('[Cast Generator] reading requests failed', e);
+        toastr.warning(`The AI couldn't read your message for new characters (${why}), so this reply has no Requested rows. Swipe or regenerate to try again.`, 'Cast Generator');
+    }
+    drawStatus();
+}
+globalThis.castgenReadRequests = readRequests;
+
+/** What the dice get told was asked for: the AI's reading, or nobody until it has read the message. */
+function requestedFor(message, cast) {
+    const s = settings();
+    if (!s.aiRead || !cast?.compiled.takesRequests) return undefined;
+    return readCache.get(message)?.people ?? [];
+}
 
 function settings() {
     const all = ctx().extensionSettings;
@@ -96,7 +176,7 @@ function roll(id) {
     try {
         const message = lastPlayerMessage();
         const mode = cast.json.adaptiveDice?.version === 1 ? encounterPool(message, cast.json.adaptiveDice) : 'full';
-        const text = cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message, encounterPool: mode });
+        const text = cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message, encounterPool: mode, requested: requestedFor(message, cast) });
         attempt.suppressed = !text && mode === 'quiet';
         attempt.status = text ? 'generated' : attempt.suppressed ? 'suppressed (Encounter pool: quiet)' : 'empty result';
         attempt.text = text;
@@ -152,7 +232,7 @@ function unregisterMacro(id) {
 const normalizeRoll = text => text.replace(/\s+/g, ' ').trim();
 function noteSent(data) {
     const { chat, dryRun } = data ?? {};
-    if (dryRun || data?.dry_run) return;
+    if (dryRun || data?.dry_run || readingNow) return;
     promptEventCount++;
     const time = new Date().toISOString();
     const valid = Array.isArray(chat);
@@ -522,7 +602,7 @@ function drawList() {
                 save();
                 drawList();
             }),
-            button('Preview', 'fa-dice', () => show(`${name}: preview roll (not sent)`, cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message: lastPlayerMessage() }))),
+            button('Preview', 'fa-dice', () => show(`${name}: preview roll (not sent)`, cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message: lastPlayerMessage(), requested: requestedFor(lastPlayerMessage(), cast) }))),
             button('Last roll', 'fa-clock-rotate-left', () => show(`${name}: roll diagnostics`, rollReport(id))),
             button('Export', 'fa-file-export', () => download(`${id}.json`, JSON.stringify({ ...cast.json, name }, null, 1))),
         ];
@@ -653,8 +733,32 @@ function drawStatus() {
         else if (p.match.startsWith('intentionally suppressed')) text = `Working: the last reply (${at}) was a quiet scene with nobody new, so it needed no dice.`;
         else [text, warn] = [`The last reply (${at}) had no dice from this cast. Check that {{castdice-active}} is in a prompt your preset has switched on.`, true];
     }
+    if (s.enabled && s.aiRead && casts.get(id)?.compiled.takesRequests && readStatus) {
+        const r = readStatus;
+        const who = r.people?.length ? r.people.map(p => p.who || 'someone').join(', ') : '';
+        text += r.state === 'reading' ? ' Reading your message for new characters…'
+            : r.state === 'failed' ? ` Reading your last message failed (${r.why}).`
+            : r.people.length ? ` Your last message asked for ${r.people.length}: ${who}.` : ' Your last message asked for nobody new.';
+        if (r.state === 'failed') warn = true;
+    }
     box.textContent = text;
     box.classList.toggle('castgen-warn', warn);
+}
+
+function drawProfiles() {
+    const select = document.getElementById('castgen_readprofile');
+    if (!select) return;
+    const s = settings();
+    let profiles = [];
+    try {
+        profiles = ctx().ConnectionManagerRequestService?.getSupportedProfiles?.() ?? [];
+    } catch { profiles = []; }
+    select.replaceChildren(el('option', { value: '', textContent: 'The current connection' }),
+        ...profiles.map(p => el('option', { value: p.id, textContent: p.name || p.id })));
+    if (s.readProfile && !profiles.some(p => p.id === s.readProfile)) {
+        select.append(el('option', { value: s.readProfile, textContent: '(missing profile)' }));
+    }
+    select.value = s.readProfile || '';
 }
 
 function drawPanel() {
@@ -672,6 +776,9 @@ function drawPanel() {
       <div class="castgen-hint"><small>The selected cast rolls by itself for every reply, wherever <code>{{castdice-active}}</code> is in your preset. There is nothing to click.</small>
         <i class="castgen-copy fa-solid fa-copy" id="castgen_active_macro" role="button" tabindex="0" title="Copy {{castdice-active}} to paste into a preset"></i></div>
       <div class="castgen-status" id="castgen_status"></div>
+      <label class="checkbox_label" title="Before each reply the AI reads your message for the new characters it asks for, and the dice roll a Requested row for each of them. Off: the dice match words in your message instead."><input type="checkbox" id="castgen_airead"> <span>AI reads requests</span></label>
+      <div class="castgen-readwith"><label for="castgen_readprofile"><small>Read with</small></label>
+      <select id="castgen_readprofile" class="text_pole" title="A Connection Manager profile for a fast, cheap model is enough for this; the current connection works too."></select></div>
       <div class="castgen-lock" id="castgen_lock"></div>
       <div id="castgen_list"></div>
       <div class="castgen-buttons">
@@ -695,6 +802,20 @@ function drawPanel() {
         s.enabled = enabled.checked;
         save();
         drawStatus();
+    });
+    const aiRead = document.getElementById('castgen_airead');
+    aiRead.checked = s.aiRead;
+    aiRead.addEventListener('change', () => {
+        s.aiRead = aiRead.checked;
+        save();
+        drawStatus();
+    });
+    const readProfile = document.getElementById('castgen_readprofile');
+    drawProfiles();
+    readProfile.addEventListener('focus', drawProfiles);
+    readProfile.addEventListener('change', () => {
+        s.readProfile = readProfile.value;
+        save();
     });
     const select = document.getElementById('castgen_active');
     select.addEventListener('change', () => { if (!busy && casts.has(select.value)) selectCast(select.value); });
