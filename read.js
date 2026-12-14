@@ -8,9 +8,15 @@ A new character is someone the message brings into the story for the first time,
 
 Count carefully. A group's size comes from the message itself, and a count that includes {player} or the player ("N people including me", a household of N with him in it) leaves N minus one others.
 
-For each new character write one line: a hyphen, his label in square brackets, then what the message says about him. The label is a few words, in the message's own terms, for who he is, with his number in his group when he is one of several, written as "1 of 4". After the label comes everything the message says about this one person, in the message's own words, as details separated by semicolons: his species, breed or kind of animal; anthro or feral; student or faculty, and his year or rank; his age; his wiping level; his height, weight, size and how fat he is; his name if given; and each of his traits the message names, written as the trait, a colon and the message's words for it (temperament, interests, favorite kinks, dominant style, motivations, flaw, major or field, and any other). Whatever the message says about a whole group goes in full on every member's line, and where it gives the members different details (a breed each, an age each), each member's line gets only his own, in the order the message gives them. Leave out whatever the message doesn't say about him, so the dice roll it.
+For each new character write one line: a hyphen, his label in square brackets, then what the message says about him. The label is a few words, in the message's own terms, for who he is, with his number in his group when he is one of several, written as "1 of 4". After the label comes everything the message says about this one person, in the message's own words, as details separated by semicolons: his species, breed or kind of animal; anthro or feral; student or faculty, and his year or rank; his age; his wiping level; his height, weight, size and how fat he is; his name if given; {details}and each of his traits the message names, written as the trait, a colon and the message's words for it (temperament, interests, favorite kinks, dominant style, motivations, flaw, major or field, and any other). Whatever the message says about a whole group goes in full on every member's line, and where it gives the members different details (a breed each, an age each), each member's line gets only his own, in the order the message gives them. Leave out whatever the message doesn't say about him, so the dice roll it.
 
 If the message asks for no new character, reply with only the word NONE.`;
+
+// A cast can name details of its own for the reader to write down ("a hellhound's type and tier, the tier as a word").
+export function readSystem(player, details) {
+    const extra = String(details || '').trim().replace(/[;.]+$/, '');
+    return READ_SYSTEM.replaceAll('{player}', player).replace('{details}', extra ? extra + '; ' : '');
+}
 
 export function readPrompt(message, player, present) {
     return `Player's character: ${player}\nPresent in the scene: ${present || 'not recorded'}\n\nThe player's newest message:\n"""\n${message}\n"""`;

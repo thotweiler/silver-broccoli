@@ -200,7 +200,7 @@ if(process.env.CAST_FILE){
             assert.equal(rows.length,4,out.slice(0,400));
             rows.forEach((row,i)=>{
                 const f=k=>row.split(' | ').find(x=>x.startsWith(k+': '))?.slice(k.length+2);
-                assert.equal(f('Default'),['anthro Siberian husky','anthro Doberman','anthro Akita','anthro Samoyed'][i]);
+                assert.equal(f('Default').replace(/ (?:hellhound|cosmic cat)$/,''),['anthro Siberian husky','anthro Doberman','anthro Akita','anthro Samoyed'][i]);
                 assert.match(row,/^Requested \d \(student[;)]/);
                 const h=row.match(/Anthro: [\d,]+ lb, (\d+) ft(?: (\d+) in)? tall/);
                 assert.ok(h&&(+h[1]*12+ +(h[2]||0))>84,row.slice(0,200));
@@ -967,6 +967,31 @@ test('a counted group asked for first is filled in one person at a time',()=>{
     assert.equal(compiled.read('Two students are here. Another wolf walks in.').length,3);
 });
 
+test('a kind word right after a species it includes is that one person; a ranking number counts nobody',()=>{
+    const compiled=compileCast(fixture());
+    const names=m=>compiled.read(m).map(x=>[...x.species.names].sort());
+    assert.deepEqual(names('A rottweiler dog walks in.'),[['rottweiler']]);
+    assert.deepEqual(names('An arctic wolf canine walks in.'),[['arctic wolf']]);
+    assert.deepEqual(names('A feral rottweiler canine walks in.'),[['rottweiler']]);
+    // two breeds side by side, or joined by "and", are two people
+    assert.deepEqual(names('A Leonberger rottweiler walks in.'),[['Leonberger'],['rottweiler']]);
+    assert.deepEqual(names('A rottweiler and a dog walk in.'),[['rottweiler'],['Leonberger','rottweiler']]);
+    // a number that ranks someone is not how many of them there are
+    assert.equal(compiled.read('A tier 3 red fox walks in.').length,1);
+    assert.equal(compiled.read('A level-5 red fox walks in.').length,1);
+    assert.equal(compiled.read('A 4/5 red fox walks in.').length,1);
+    assert.equal(compiled.read('Three red foxes walk in.').length,3);
+    assert.equal(compiled.read('Three tier-2 red foxes walk in.').length,3);
+});
+test('a cast can name details of its own for the AI reader',async()=>{
+    const {readSystem}=await import('../read.js');
+    const plain=readSystem('James','');
+    assert.ok(plain.includes('his name if given; and each of his traits'));
+    assert.ok(!plain.includes('{details}')&&!plain.includes('{player}'));
+    const extra=readSystem('James','his tier as a word.');
+    assert.ok(extra.includes('his name if given; his tier as a word; and each of his traits'));
+});
+
 // ---- Requests the AI has read: one description per person ----
 import { parseRead } from '../read.js';
 const rollRead=(c,requested,seed='test',message='',encounterPool='full')=>c.render(seededRandom(seed),{player:'Player'},{message,encounterPool,requested});
@@ -1042,7 +1067,7 @@ if(process.env.CAST_FILE){
             [1,2,3,4].map(i=>({who:`roommate ${i} of 4`,text:`anthro dog; ${base}; there should be a Samoyed, a doberman, a golden retriever, and a husky`})),
         ];
         for(const req of shapes)for(const seed of seeds.slice(0,16))
-            assert.deepEqual(requested(rollRead(actual,req,seed,'','quiet')).map(r=>field(r,'Default')),want);
+            assert.deepEqual(requested(rollRead(actual,req,seed,'','quiet')).map(r=>field(r,'Default').replace(/ (?:hellhound|cosmic cat)$/,'')),want);
     });
     test('exported cast: a wiping level or an age written with a colon still lands',()=>{
         const want={1:/^wipes his butt/,2:/^doesn't wipe, lightly/,3:/^doesn't wipe, and it builds up/,4:/^doesn't wipe, and it's packed in/};
@@ -1080,4 +1105,54 @@ if(process.env.CAST_FILE){
             }
         }
     });
+    const rawCast=JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'));
+    if(rawCast.generators.hhMark&&rawCast.generators.ccMark){
+        const hhAble=new Set(keys(rawCast.generators.hellhoundBase)),ccAble=new Set(keys(rawCast.generators.cosmicCatBase));
+        test('exported cast: a hellhound is 2% of any non-magical canine, fox or hyena, a cosmic cat 2% of any wild feline',()=>{
+            let hh=0,hhRows=0,cc=0,ccRows=0;
+            for(let i=0;i<1500;i++)for(const line of actual.render(seededRandom('mark-'+i),{player:'Player'},{message:'',encounterPool:'full'}).split('\n').filter(s=>/^(?:Student|Faculty) \d/.test(s))){
+                const d=field(line,'Default'),sp=d.replace(/^(?:anthro|feral) /,'').replace(/ (?:hellhound|cosmic cat)$/,'');
+                if(/ hellhound$/.test(d))assert.ok(hhAble.has(sp),d);
+                if(/ cosmic cat$/.test(d))assert.ok(ccAble.has(sp),d);
+                if(hhAble.has(sp)){hhRows++;if(/ hellhound$/.test(d)){hh++;assert.ok(field(line,'Hellhound'),line.slice(0,200))}}
+                if(ccAble.has(sp)){ccRows++;if(/ cosmic cat$/.test(d)){cc++;assert.ok(field(line,'Cosmic cat'),line.slice(0,200))}}
+            }
+            assert.ok(hh/hhRows>0.008&&hh/hhRows<0.035,`hellhounds ${hh}/${hhRows}`);
+            assert.ok(cc/ccRows>0.008&&cc/ccRows<0.035,`cosmic cats ${cc}/${ccRows}`);
+        });
+        test('exported cast: each hellhound tier draws 1 to 5 looks, powers and battle powers, the grounded ones below Strong',()=>{
+            const T=['light','moderate','strong','extreme','maximum'];
+            const seg=(h,a,b)=>{const i=h.indexOf(a);return h.slice(i+a.length,h.indexOf(b,i+a.length)).split('; ')};
+            for(const type of ['fire','shadow','iron','mire','thunder'])for(let t=0;t<5;t++)for(const seed of seeds.slice(0,6)){
+                const r=requested(rollRead(actual,[{who:'r',text:`anthro Samoyed; ${T[t]} ${type} hellhound`}],seed,'','quiet'))[0];
+                assert.match(field(r,'Default'),/^anthro Samoyed hellhound$/);
+                const h=field(r,'Hellhound');
+                assert.ok(h.startsWith('['+type+' hellhound'),h.slice(0,80));
+                const Ty=type[0].toUpperCase()+type.slice(1);
+                for(const [part,a,b] of [['Looks','Looks: ','. Powers: '],['Powers','Powers: ','. As a'],['Battle','In battle mode he also ','. Hellhound nature']]){
+                    const got=seg(h,a,b);
+                    assert.equal(got.length,t+1,`${type} ${T[t]} ${part}: ${got.join(' / ')}`);
+                    if(t<2){const grounded=keys(rawCast.generators['hh'+Ty+part+'Light']);for(const x of got)assert.ok(grounded.some(b=>x.startsWith(b)),`${type} ${T[t]} ${part}: ${x}`)}
+                }
+                if(t===4)assert.match(h,/Battle mode, instantly:/);
+            }
+        });
+        test('exported cast: tiers asked for by number, and a wiping level that is not a tier',()=>{
+            const one=m=>{const p=actual.read(m,'Player');assert.equal(p.length,1,m);return p[0]};
+            assert.deepEqual(one('A tier 3 fire hellhound walks in.').contains.hellhoundTraits.sort(),['fire','strong']);
+            assert.deepEqual(one('A level-5 cosmic cat walks in.').contains.cosmicCatTraits,['maximum']);
+            assert.deepEqual(one('A 4/5 hellhound walks in.').contains.hellhoundTraits,['extreme']);
+            assert.deepEqual(one('A Samoyed hellhound (2) walks in.').contains.hellhoundTraits,['moderate']);
+            assert.deepEqual(one('A light fire hellhound walks in.').contains.hellhoundTraits.sort(),['fire','light']);
+            const w=one('A Samoyed hellhound with a wiping level of 4 walks in.');
+            assert.deepEqual([...w.species.names],['Samoyed']);
+            assert.equal(w.contains.hellhoundTraits,undefined);
+            assert.deepEqual(w.contains.hhMark,['hellhound']);
+            const both=one('A Samoyed hellhound, wiping level 4, tier 2, walks in.');
+            assert.deepEqual(both.contains.hellhoundTraits,['moderate']);
+            assert.equal(one('A Samoyed walks in.').contains.hhMark,undefined);
+            assert.deepEqual([...one('A light gray wolf hellhound walks in.').species.names],['gray wolf']);
+            assert.equal(one('A light gray wolf hellhound walks in.').contains.hellhoundTraits,undefined);
+        });
+    }
 }

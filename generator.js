@@ -493,7 +493,8 @@ function compileRequests(spec, defs, noteRefs) {
     }
     const loneWords = new RegExp(`(?<![\\w'’-])(${(spec.people || []).map(escapeRe).join('|') || '(?!)'})(?![\\w'’-])`, 'gi');
     const self = new RegExp(spec.self || "\\b(?:i'?m|i am)\\s+(?:a|an)\\s+(?:[\\w'’-]+\\s+){0,2}$", 'i');
-    const count = /\b(two|three|four|five|six|a couple of|a pair of|[2-6])\s+(?:(?!(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b)[\w'’-]+\s+){0,3}$/i;
+    // "a tier 3 hellhound", "a level-5 cosmic cat", "a 4/5 hellhound": a number that ranks someone doesn't count people
+    const count = /(?<!\b(?:tiers?|levels?|lvl|ranks?|class|grade|stage|number|no\.?|#)[\s:=#-]*)(?<!\/\s*)\b(two|three|four|five|six|a couple of|a pair of|[2-6])(?!\s*(?:\/|%)|(?:st|nd|rd|th)?-(?:tier|level|rank)\b|(?:st|nd|rd|th)?\s+(?:tier|level|rank)\b(?!\s*[-:=#]?\s*\d))\s+(?:(?!(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b)[\w'’-]+\s+){0,3}$/i;
     // "5 residents, including me" is four other people
     const countOf = (before, after, player) => {
         const n = (before.match(count) || [])[1];
@@ -688,6 +689,23 @@ function compileRequests(spec, defs, noteRefs) {
             if (!sentence.trim()) continue;
             // who this sentence brings up
             let anchors = [];
+            // what the request patterns recognize in this sentence ("maximum", "fire-type", "feral"),
+            // so a kind word after a species with only those between can be read as the same person
+            const described = [];
+            for (const { re } of markers) for (const m of sentence.matchAll(re)) described.push([m.index, m.index + m[0].length]);
+            // "Samoyed hellhound", "feral cheetah maximum void cosmic cat", "husky dog": a word for a kind
+            // right after a species it includes, with nothing but descriptors between, is that one person
+            const sameOne = (prev, start, names) => {
+                const gap = sentence.slice(prev.end, start);
+                if (/[,;:()&/]|\b(?:and|or|nor|plus|with|but|then|another|a|an|the|his|their|of|to)\b/i.test(gap)) return null;
+                for (let i = 0; i < gap.length; i++) {
+                    if (/[\s-]/.test(gap[i])) continue;
+                    const at = prev.end + i;
+                    if (!described.some(([s, e]) => s <= at && at < e)) return null;
+                }
+                const both = [...prev.names].filter(n => names.has(n));
+                return both.length ? new Set(both) : null;
+            };
             for (const m of sentence.matchAll(speciesRe)) {
                 const word = m[1].toLowerCase();
                 const before = sentence.slice(0, m.index);
@@ -701,6 +719,13 @@ function compileRequests(spec, defs, noteRefs) {
                     const base = baseItems[takesBase].find(b => prev.names.has(b) || plain(b) === prev.word || [...prev.names].some(n => n.toLowerCase() === plain(b)));
                     if (base) prev.fix[bases[takesBase]] = base;
                     prev.names = new Set([takesBase]);
+                    prev.end = m.index + m[0].length;
+                    prev.word = word;
+                    continue;
+                }
+                const joined = prev && sameOne(prev, m.index, names);
+                if (joined) {
+                    prev.names = joined;
                     prev.end = m.index + m[0].length;
                     prev.word = word;
                     continue;
@@ -2147,5 +2172,6 @@ export function compileCast(cast) {
         read: (message, player) => (requests ? requests.read(message, player) : []),
         readEach: (list, player) => (requests ? requests.readEach(list, player) : []),
         takesRequests: Boolean(requests),
+        readDetails: typeof cast.requests?.readDetails === 'string' ? cast.requests.readDetails : '',
     };
 }

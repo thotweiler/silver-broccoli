@@ -3,7 +3,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom } from './generator.js';
-import { READ_SYSTEM, parseRead, readPrompt } from './read.js';
+import { readSystem, parseRead, readPrompt } from './read.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -60,10 +60,10 @@ function withTimeout(promise, ms) {
         .finally(() => clearTimeout(timer));
 }
 
-async function askToRead(message, type) {
+async function askToRead(message, type, cast) {
     const c = ctx();
     const player = c.name1 || 'the player';
-    const system = READ_SYSTEM.replaceAll('{player}', player);
+    const system = readSystem(player, cast?.compiled.readDetails);
     const prompt = readPrompt(message, player, sceneState(type).match(/^Present:[ \t]*(.*)$/im)?.[1]?.trim());
     const s = settings();
     const svc = c.ConnectionManagerRequestService;
@@ -91,7 +91,7 @@ async function readRequests(chat, contextSize, abort, type) {
     readStatus = { state: 'reading' };
     drawStatus();
     try {
-        const people = await askToRead(message, type);
+        const people = await askToRead(message, type, cast);
         readCache.set(message, { people });
         while (readCache.size > 40) readCache.delete(readCache.keys().next().value);
         readStatus = { state: 'done', people };
