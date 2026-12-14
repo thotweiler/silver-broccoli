@@ -1053,6 +1053,19 @@ if(process.env.CAST_FILE){
                 assert.equal(field(r,'Age'),'25');
             }
     });
+    test('exported cast: a cosmic cat or hellhound described across a line is one creature on its base',()=>{
+        const cases=[
+            ['feral cheetah; maximum void cosmic cat; senior',/^feral cheetah cosmic cat$/,/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/],
+            ['feral cheetah cosmic cat; void; maximum',/^feral cheetah cosmic cat$/,/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/],
+            ['feral striped hyena; maximum mire hellhound',/^feral striped hyena hellhound$/,/^\[mire hellhound[^\]]*Maximum Hellhound/],
+            ['anthro Doberman; fire hellhound; strong',/^anthro Doberman hellhound$/,/^\[fire hellhound[^\]]*strong power/],
+        ];
+        for(const [text,body,power] of cases)for(const seed of seeds.slice(0,8)){
+            const r=requested(rollRead(actual,[{who:'r',text}],seed,'','quiet'))[0];
+            assert.match(field(r,'Default'),body,`${text}: ${field(r,'Default')}`);
+            assert.match(field(r,'Cosmic cat')||field(r,'Hellhound')||'',power,`${text}: ${(field(r,'Cosmic cat')||field(r,'Hellhound')||'').slice(0,120)}`);
+        }
+    });
     test('exported cast: four requested dogs come out as four dogs, freshmen, over 7 ft',()=>{
         const line='dog, freshman, wiping level of 4, enjoys wrestling and boxing as interests, extremely fat, over 7 feet tall';
         for(const seed of seeds){
