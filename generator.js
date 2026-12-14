@@ -6,7 +6,17 @@ export const FORMAT = 'cast-generator/1';
 
 // {key} is a roll. {{anything}} is left alone so SillyTavern macros pass through.
 const PLACEHOLDER = /(?<!\{)\{([A-Za-z][\w-]*)\}(?!\})/g;
-const RESERVED = new Set(['i', 'ordinal', 'player']);
+// {who} is filled only in Requested rows: who the row is for, in the message's own words.
+const RESERVED = new Set(['i', 'ordinal', 'player', 'who']);
+// Words that say only that there is someone: a {who} label keeps his place in the group instead.
+// A request's "contains" value may name alternatives: "freshman|sophomore" is either one.
+const hasPart = (text, want) => String(want).toLowerCase().split('|').some(alt => text.toLowerCase().includes(alt));
+const GENERIC_PERSON = /^(?:characters?|persons?|people|guys?|dudes?|men|man|someone|somebody|ones?|others?|npcs?|cards?)$/i;
+const whoOf = (said, k, count) => {
+    const word = said && !GENERIC_PERSON.test(said) ? said : '';
+    if (count > 1) return word ? `${word}, ${ordinal(k + 1)} of ${count}` : `${ordinal(k + 1)} of ${count}`;
+    return word || undefined;
+};
 const MAX_DEPTH = 8;
 
 // Recoverable request errors must not erase unrelated rows.
@@ -519,6 +529,7 @@ function compileRequests(spec, defs, noteRefs) {
         for (const [k, v] of Object.entries(p.add)) (q.add[k] ??= []).push(...v);
         if (p.ageRange) q.ageRange = [...p.ageRange];
         if (p.bounds) q.bounds = mergeBounds(q.bounds, p.bounds);
+        if (p.said && !GENERIC_PERSON.test(p.said) && !(q.who || '').includes(p.said)) q.who = q.who ? `${p.said}, ${q.who}` : p.said;
     };
     // "the horse", "that feral", "the big sweaty Shire horse": a definite mention, with nothing between
     // the article and the species or form but describing words.
@@ -740,7 +751,7 @@ function compileRequests(spec, defs, noteRefs) {
                 if (r) {
                     const n = r.kind === 'both' ? 2 : r.n;
                     const firstNew = people.length;
-                    for (let k = 0; k < n && people.length < max; k++) people.push({ species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} });
+                    for (let k = 0; k < n && people.length < max; k++) people.push({ species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {}, who: `${ordinal(k + 1)} of the ${n}` });
                     lastGroup = people.slice(firstNew);
                     groupState = { focus: lastGroup, taken: new Set() };
                     if (lastGroup.length > 1) announced = { members: lastGroup, filled: new Set() };
@@ -814,7 +825,8 @@ function compileRequests(spec, defs, noteRefs) {
                         const p = { species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} };
                         fresh.got.forEach(g => merge(p, g));
                         const firstNew = people.length;
-                        for (let k = 0; k < fresh.count && people.length < max; k++) people.push({ ...p, species: { names: null, forms: p.species.forms && new Set(p.species.forms) }, fix: { ...p.fix }, contains: Object.fromEntries(Object.entries(p.contains).map(([k, v]) => [k, [...v]])), add: Object.fromEntries(Object.entries(p.add).map(([k, v]) => [k, [...v]])), bounds: cloneBounds(p.bounds) });
+                        const said = sentence.slice(fresh.start, fresh.end);
+                        for (let k = 0; k < fresh.count && people.length < max; k++) people.push({ ...p, species: { names: null, forms: p.species.forms && new Set(p.species.forms) }, fix: { ...p.fix }, contains: Object.fromEntries(Object.entries(p.contains).map(([k, v]) => [k, [...v]])), add: Object.fromEntries(Object.entries(p.add).map(([k, v]) => [k, [...v]])), bounds: cloneBounds(p.bounds), who: whoOf(said, k, fresh.count) });
                         if (people.length > firstNew) {
                             last = people[people.length - 1];
                             lastGroup = people.slice(firstNew);
@@ -825,7 +837,7 @@ function compileRequests(spec, defs, noteRefs) {
                 } else if (lead.length) {
                     // Each species named after a reference describes the people that reference means:
                     // "They are a Samoyed and a malamute", "One is a wolf, the other a fox".
-                    const made = anchors.map(a => ({ species: { names: a.names, forms: null }, tier: null, fix: { ...a.fix }, contains: {}, add: {}, count: a.count, at: a }));
+                    const made = anchors.map(a => ({ species: { names: a.names, forms: null }, tier: null, fix: { ...a.fix }, contains: {}, add: {}, count: a.count, at: a, said: sentence.slice(a.start, a.end) }));
                     // "the other two are a Samoyed and…": the two counts the reference, not the Samoyed
                     for (const p of made) {
                         const m = sentence.slice(0, p.at.start).match(count);
@@ -893,7 +905,7 @@ function compileRequests(spec, defs, noteRefs) {
                 if (last && continues.test(sentence)) found.forEach(f => merge(last, f.got));
                 continue;
             }
-            const made = anchors.map(a => ({ species: { names: a.names, forms: null }, tier: null, fix: { ...a.fix }, contains: {}, add: {}, count: a.count, at: a }));
+            const made = anchors.map(a => ({ species: { names: a.names, forms: null }, tier: null, fix: { ...a.fix }, contains: {}, add: {}, count: a.count, at: a, said: sentence.slice(a.start, a.end) }));
             for (const f of found) {
                 let best = null, gap = Infinity;
                 for (const p of made) {
@@ -1062,7 +1074,7 @@ function compileRequests(spec, defs, noteRefs) {
             const firstNew = people.length;
             for (const p of made) {
                 delete p.at;
-                for (let k = 0; k < p.count && people.length < max; k++) people.push({ ...p, species: { names: p.species.names && new Set(p.species.names), forms: p.species.forms && new Set(p.species.forms) }, fix: { ...p.fix }, contains: Object.fromEntries(Object.entries(p.contains).map(([k,v]) => [k,[...v]])), add: Object.fromEntries(Object.entries(p.add).map(([k,v]) => [k,[...v]])), bounds: cloneBounds(p.bounds) });
+                for (let k = 0; k < p.count && people.length < max; k++) people.push({ ...p, species: { names: p.species.names && new Set(p.species.names), forms: p.species.forms && new Set(p.species.forms) }, fix: { ...p.fix }, contains: Object.fromEntries(Object.entries(p.contains).map(([k,v]) => [k,[...v]])), add: Object.fromEntries(Object.entries(p.add).map(([k,v]) => [k,[...v]])), bounds: cloneBounds(p.bounds), who: whoOf(p.said, k, p.count), said: undefined });
                 last = people[people.length - 1] || last;
             }
             lastGroup = people.slice(firstNew);
@@ -1226,7 +1238,7 @@ function resolveCharacterFields(line, person, tier, config, rng) {
     const [,standing,ageText] = match;
     const age = Number(ageText);
     const markers = tier === 'faculty' ? rankMarkers : standingMarkers;
-    if (markers.some(v => !raw.toLowerCase().includes(String(v).toLowerCase()))) return parts.join(' | ');
+    if (markers.some(v => !hasPart(raw, v))) return parts.join(' | ');
     if (person.ageRange && (age < person.ageRange[0] || age > person.ageRange[1])) return parts.join(' | ');
     const fieldLabel = tier === 'faculty' ? 'Field' : /doctoral/i.test(standing) ? 'Doctoral Field' : /master/i.test(standing) ? "Master's Field" : 'Undergrad Field';
     const field = value(fieldLabel);
@@ -1520,7 +1532,7 @@ export function compileCast(cast) {
                         // but all other explicit constraints still apply.
                         const conflictingSizes = has.includes('sizelarge') && has.includes('sizesmall');
                         const required = conflictingSizes ? has.filter(t => t !== 'sizelarge' && t !== 'sizesmall') : has;
-                        const v = within(size, t => table.pickWhere(ctx.rng, tpl => eligible(tpl) && required.every(x => tpl.toLowerCase().includes(x)) && (!t || t(tpl))));
+                        const v = within(size, t => table.pickWhere(ctx.rng, tpl => eligible(tpl) && required.every(x => hasPart(tpl, x)) && (!t || t(tpl))));
                         if (v === undefined) throw new RequestMismatchError('No compatible requested species/form/size branch for ' + key);
                         return ctx.fill(v);
                     }
@@ -1536,14 +1548,14 @@ export function compileCast(cast) {
                     if (ageRange && cast.requests?.ageBounds?.listGenerators.includes(key)) {
                         const v = within(size, s => table.pickWhere(ctx.rng, x => {
                             const age = Number(/\bage\s+(\d+)\b/i.exec(x)?.[1]);
-                            return age >= ageRange[0] && age <= ageRange[1] && (!has || has.every(t => x.toLowerCase().includes(t))) && (!s || s(x));
+                            return age >= ageRange[0] && age <= ageRange[1] && (!has || has.every(t => hasPart(x, t))) && (!s || s(x));
                         }));
                         if (v !== undefined) return def.template ? ctx.fill(v) : v;
                         // Unused standing alternatives can have disjoint age domains.
                         // Leave those alternatives on their normal generator path.
                     }
                     if (has) {
-                        const v = within(size, s => table.pickWhere(ctx.rng, x => has.every(t => x.toLowerCase().includes(t)) && (!s || s(x))));
+                        const v = within(size, s => table.pickWhere(ctx.rng, x => has.every(t => hasPart(x, t)) && (!s || s(x))));
                         if (v !== undefined) return def.template ? ctx.fill(v) : v;
                         // MU: Never silently substitute a different explicitly requested supernatural roll.
                         if (key === 'cosmicCatTraits' || key === 'hellhoundTraits') {
@@ -2002,7 +2014,8 @@ export function compileCast(cast) {
                     ctx.person = person;
                     ctx.lineTier = tier;
                     try {
-                        out.push(resolveCharacterFields(ctx.fill(requests.rows[tier], { i: n + 1, ordinal: ordinal(n + 1) }), person, tier, cast.rowResolution, rng));
+                        const who = (person.who || 'the person the message describes').replace(/\s+/g, ' ').trim();
+                        out.push(resolveCharacterFields(ctx.fill(requests.rows[tier], { i: n + 1, ordinal: ordinal(n + 1), who }), person, tier, cast.rowResolution, rng));
                     } catch (err) {
                         if (!(err instanceof RequestMismatchError)) throw err;
                         out.push(`Requested ${n + 1} (${tier}): [MISMATCH - ${err.message}]`);
