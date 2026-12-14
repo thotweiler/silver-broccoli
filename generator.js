@@ -322,7 +322,10 @@ function findBounds(sentence, populationOf, words = []) {
             bounds = { wMin: x.value - give, wMax: x.value + give };
             start -= m[0].length;
         }
-        else if (x.kind === 'w' && (/(?:\b(?:is|was|['’]s|at|and)|,)\s*$/i.test(before) || /^\s*(?:,|and)\s*\d+\s*(?:ft|feet|foot|['’])/i.test(after)) && !RANGE_BEFORE.test(before)) {
+        else if (x.kind === 'w' && (/(?:\b(?:is|was|['’]s|at|and)|,)\s*$/i.test(before) || /^\s*(?:,|and)\s*\d+\s*(?:ft|feet|foot|['’])/i.test(after)
+            // "a 60,000lb feral rottweiler", "one is a 35,000lb cheetah": the weight in front of who it describes
+            || (/(?:^|\b(?:a|an|one|the|is|was|['’]s|another|other|feral|anthro)\b|[(*_"“])\s*$/i.test(before) && /^[\s-]*[a-z]/i.test(after) && !/^[\s-]*(?:or|to|and|of|worth|more|less|heavier|lighter|bigger|smaller)\b/i.test(after)))
+            && !RANGE_BEFORE.test(before)) {
             // "a freshman anthro canine, 11,700 lb and 8 ft tall": his weight
             bounds = { wMin: x.value, wMax: x.value };
         }
@@ -2134,12 +2137,28 @@ export function compileCast(cast) {
                 out.push(ctx.fill(requests.heading));
                 asked.forEach((person, n) => {
                     ctx.newItem();
-                    const tier = person.tier || requests.tierFromRoll(ctx);
+                    let tier = person.tier || requests.tierFromRoll(ctx);
                     ctx.person = person;
                     ctx.lineTier = tier;
                     try {
                         const who = (person.who || 'the person the message describes').replace(/\s+/g, ' ').trim();
-                        out.push(resolveCharacterFields(ctx.fill(requests.rows[tier], { i: n + 1, ordinal: ordinal(n + 1), who }), person, tier, cast.rowResolution, rng));
+                        const roll = t => {
+                            ctx.newLine();
+                            ctx.lineTier = t;
+                            return resolveCharacterFields(ctx.fill(requests.rows[t], { i: n + 1, ordinal: ordinal(n + 1), who }), person, t, cast.rowResolution, rng);
+                        };
+                        // a size asked for with no role asked for: a role whose people can't be that size isn't his
+                        const b = person.bounds;
+                        const meets = () => !b || !ctx.lineDims || ((b.wMin == null || ctx.lineDims.weight >= b.wMin * 0.97) && (b.wMax == null || ctx.lineDims.weight <= b.wMax * 1.03)
+                            && (b.hMin == null || ctx.lineDims.height >= b.hMin - 1 / 12) && (b.hMax == null || ctx.lineDims.height <= b.hMax + 1 / 12));
+                        let row = roll(tier);
+                        if (!person.tier && !meets()) {
+                            for (const other of Object.keys(requests.rows).filter(t => t !== tier)) {
+                                const again = roll(other);
+                                if (meets()) { row = again; tier = other; break; }
+                            }
+                        }
+                        out.push(row);
                     } catch (err) {
                         if (!(err instanceof RequestMismatchError)) throw err;
                         out.push(`Requested ${n + 1} (${tier}): [MISMATCH - ${err.message}]`);

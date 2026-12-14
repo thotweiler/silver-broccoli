@@ -1009,6 +1009,19 @@ test('a roll can mark its row so the body measures on that row scale, and a part
     assert.throws(()=>compileCast({format:'cast-generator/1',id:'bad',generators:{x:{type:'list',items:['a'],marks:'big'}},layout:['{x}']}),/marks must be a list/);
 });
 
+test('a weight written in front of who it describes is his weight, and a role that cannot be that size gives way',()=>{
+    const f=fixture();f.requests.sizeBounds={populations:{student:['students'],faculty:['professors']},words:[]};
+    const compiled=compileCast(f);
+    for(const m of ['A 60,000lb feral rottweiler walks in.','One is a 35,000 lb red fox.','A feral 9,000 lb Leonberger walks in.']){
+        const p=compiled.read(m);
+        assert.equal(p.length,1,m);
+        const n=Number(m.match(/([\d,]+)\s*lb/)[1].replace(/,/g,''));
+        assert.deepEqual([p[0].bounds.wMin,p[0].bounds.wMax],[n,n],m);
+    }
+    for(const m of ['He carries 500 lb of gear for a rottweiler.'])
+        assert.ok(!(compiled.read(m)[0]?.bounds?.wMin===500&&compiled.read(m)[0]?.bounds?.wMax===500),m);
+});
+
 // ---- Requests the AI has read: one description per person ----
 import { parseRead } from '../read.js';
 const rollRead=(c,requested,seed='test',message='',encounterPool='full')=>c.render(seededRandom(seed),{player:'Player'},{message,encounterPool,requested});
@@ -1177,6 +1190,14 @@ if(process.env.CAST_FILE){
             for(const seed of seeds.slice(0,6)){
                 const r=requested(rollRead(actual,[{who:'r',text:'anthro husky with fire-red fur'}],seed,'','quiet'))[0];
                 assert.equal(actual.read('An anthro husky with fire-red fur walks in.','Player')[0].contains.hhMark,undefined);
+            }
+        });
+        test('exported cast: weights written in front of the animal land, whatever role the dice first pick',()=>{
+            const req=[{who:'1 of 2',text:'35,000lb feral maximum dark energy cheetah'},{who:'2 of 2',text:'60,000lb feral maximum mire hellhound rottweiler'}];
+            for(const seed of seeds.slice(0,10)){
+                const rows=requested(rollRead(actual,req,seed,'','quiet'));
+                assert.match(field(rows[0],'Feral'),/^3[45],\d{3} lb/,rows[0].slice(0,200));
+                assert.match(field(rows[1],'Feral'),/^(?:59|60|61),\d{3} lb/,rows[1].slice(0,200));
             }
         });
         test('exported cast: tiers asked for by number, and a wiping level that is not a tier',()=>{
