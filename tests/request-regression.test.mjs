@@ -996,6 +996,16 @@ test('a read request rolls one row per described person, whatever words the mess
         assert.match(field(rows[1],'Default'),/^feral (rottweiler|Leonberger)$/);
         assert.match(rows[2],/^Requested 3 \([a-z]+; the stranger\)/);
     }
+    // the narrower kind named beside a broader one is the one asked for; a group's kinds copied
+    // onto each member's line go one each, in order; "or" leaves either
+    for(const seed of seeds.slice(0,8)){
+        let rows=requested(rollRead(compiled,[{who:'a',text:'anthro dog; Leonberger; freshman'}],seed));
+        assert.equal(field(rows[0],'Default'),'anthro Leonberger');
+        rows=requested(rollRead(compiled,[1,2].map(n=>({who:'roommate '+n,text:'anthro dog; there should be a rottweiler and a Leonberger'})),seed));
+        assert.deepEqual(rows.map(r=>field(r,'Default')),['anthro rottweiler','anthro Leonberger']);
+        rows=requested(rollRead(compiled,[{who:'a',text:'a rottweiler or a red fox, anthro'}],seed));
+        assert.match(field(rows[0],'Default'),/^anthro (rottweiler|red fox)$/);
+    }
     // read as asking for nobody: no Requested rows, whatever the message says
     assert.equal(requested(rollRead(compiled,[],'test','A rottweiler walks in.')).length,0);
     // quiet scene, nobody asked for: no dice at all
@@ -1021,6 +1031,18 @@ if(process.env.CAST_FILE){
             assert.equal(field(r,'Age'),'25');
             assert.equal(field(r,'Field'),'Spellcraft');
         }
+    });
+    test('exported cast: "anthro dog; Samoyed" is a Samoyed, and a group\'s breeds go one each',()=>{
+        const base='freshman; wiping level of 4; interests: wrestling and boxing; extremely fat; over 7 feet tall';
+        const breeds=['Samoyed','doberman','golden retriever','husky'];
+        const want=['anthro Samoyed','anthro Doberman','anthro golden retriever','anthro Siberian husky'];
+        const shapes=[
+            breeds.map((b,i)=>({who:`roommate ${i+1} of 4`,text:`anthro dog; ${b}; ${base}`})),
+            breeds.map((b,i)=>({who:`roommate ${i+1} of 4`,text:`anthro ${b}; ${base}`})),
+            [1,2,3,4].map(i=>({who:`roommate ${i} of 4`,text:`anthro dog; ${base}; there should be a Samoyed, a doberman, a golden retriever, and a husky`})),
+        ];
+        for(const req of shapes)for(const seed of seeds.slice(0,16))
+            assert.deepEqual(requested(rollRead(actual,req,seed,'','quiet')).map(r=>field(r,'Default')),want);
     });
     test('exported cast: four requested dogs come out as four dogs, freshmen, over 7 ft',()=>{
         const line='dog, freshman, wiping level of 4, enjoys wrestling and boxing as interests, extremely fat, over 7 feet tall';

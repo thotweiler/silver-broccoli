@@ -273,6 +273,11 @@ function rollReport(id) {
     if (a?.error) lines.push('Generator error: ' + a.error);
     if (p?.time) lines.push('Prompt time: ' + p.time);
     if (p?.messages != null) lines.push('Prompt messages: ' + p.messages);
+    const read = readCache.get(lastPlayerMessage());
+    if (settings().aiRead && cast?.compiled.takesRequests) {
+        lines.push('\n--- AI READING OF YOUR LAST MESSAGE ---\n' + (!read ? '(not read yet)' : read.people.length
+            ? read.people.map(p => `- [${p.who || 'someone'}] ${p.text}`).join('\n') : 'NONE (nobody new asked for)'));
+    }
     if (confirmed) lines.push('\n--- LAST MATCHED ASSEMBLED PROMPT (' + confirmed.time + ') ---\n' + confirmed.text);
     if (a?.text && a.text !== confirmed?.text) lines.push('\n--- LATEST GENERATED ROLL (NOT CONFIRMED IN PROMPT) ---\n' + a.text);
     if (p?.match === 'intentionally suppressed (Encounter pool: quiet)') {
