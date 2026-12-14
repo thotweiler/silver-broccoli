@@ -1162,6 +1162,23 @@ if(process.env.CAST_FILE){
                 assert.match(field(rows[0],'Hellhound'),/slimy.*especially pungent.*tongue, paws and asshole are bigger/);
             }
         });
+        if(/dark energy/.test(rawCast.requests.readDetails||''))test('exported cast: a cosmic cat or hellhound named by subtype or type alone is one',()=>{
+            const cases=[
+                ['feral maximum dark energy cheetah; 35,000 lb',/^feral cheetah cosmic cat$/,/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/],
+                ['feral cheetah; maximum dark energy',/^feral cheetah cosmic cat$/,/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/],
+                ['anthro maximum mire rottweiler',/^anthro rottweiler hellhound$/,/^\[mire hellhound[^\]]*Maximum Hellhound/],
+                ['feral Samoyed; fire; extreme',/^feral Samoyed hellhound$/,/^\[fire hellhound[^\]]*extremely powerful/],
+            ];
+            for(const [text,body,power] of cases)for(const seed of seeds.slice(0,6)){
+                const r=requested(rollRead(actual,[{who:'r',text}],seed,'','quiet'))[0];
+                assert.match(field(r,'Default'),body,`${text}: ${field(r,'Default')}`);
+                assert.match(field(r,'Cosmic cat')||field(r,'Hellhound')||'',power,text);
+            }
+            for(const seed of seeds.slice(0,6)){
+                const r=requested(rollRead(actual,[{who:'r',text:'anthro husky with fire-red fur'}],seed,'','quiet'))[0];
+                assert.equal(actual.read('An anthro husky with fire-red fur walks in.','Player')[0].contains.hhMark,undefined);
+            }
+        });
         test('exported cast: tiers asked for by number, and a wiping level that is not a tier',()=>{
             const one=m=>{const p=actual.read(m,'Player');assert.equal(p.length,1,m);return p[0]};
             assert.deepEqual(one('A tier 3 fire hellhound walks in.').contains.hellhoundTraits.sort(),['fire','strong']);

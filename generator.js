@@ -543,7 +543,8 @@ function compileRequests(spec, defs, noteRefs) {
         if (got.tier) person.tier ??= got.tier;
         if (got.fix) Object.assign(person.fix, got.fix);
         if (got.add) for (const [k, vs] of Object.entries(got.add)) (person.add[k] ??= []).push(...vs);
-        if (got.contains) for (const [k, v] of Object.entries(got.contains)) (person.contains[k] ??= []).push(v);
+        // two patterns that read the same thing ("tier 3" and "strong") ask for it once
+        if (got.contains) for (const [k, v] of Object.entries(got.contains)) { const has = (person.contains[k] ??= []); if (!has.includes(v)) has.push(v); }
     };
 
     // Size bounds are opt-in. populations names the words for each tier's people, so
