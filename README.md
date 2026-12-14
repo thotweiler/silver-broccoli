@@ -178,7 +178,10 @@ line is also read as one run-on phrase, so details a cast's fields only catch wi
 cosmic cat's type and tier) still land when the line spreads them out.
 
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
-`generator.js` turns the lines into people. A cast needs nothing new for it.
+`generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the
+AI to write down details of its own: `requests.readDetails` is a phrase that joins the list of
+details in the question, such as "for a hellhound, his type and tier, with the tier as a word"
+(1.17.0).
 
 ### Read by words
 
@@ -187,6 +190,13 @@ Every time a reply is generated, the extension reads your latest message first. 
 roommate is a 25 year old samoyed") into Requested rows, rolled with what you said already in
 them. Everything else on the row is rolled as usual, so swiping rolls a different bear. What it
 doesn't recognize ("punk rocker") is left for the narrator to add from your message.
+
+A kind word right after a species it takes in is that one person ("a husky dog", "a Samoyed
+hellhound"), and so is one with nothing between them but words the cast's patterns recognize ("a
+Doberman maximum fire hellhound", "a feral cheetah maximum void cosmic cat"). Two species that share
+nothing stay two people ("a Samoyed husky"), as does anything joined by "and", "or" or a comma. A
+number that ranks someone ("a tier 3 hellhound", "a level-5 cosmic cat", "a 4/5 hellhound") counts
+nobody; "three tier-2 foxes" is still three (1.17.0).
 
 It reads words, not meaning, so it can't tell a new bear from one already in the story; a row
 nobody uses just goes unused. A sentence that opens on "he's", "she's" or "they're" and goes
