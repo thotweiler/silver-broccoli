@@ -164,7 +164,14 @@ So the AI decides who is being asked for and how many ("5 people including me" i
 stink" is nobody), and the dice decide everything you didn't. A message that asks for nobody new
 gets no Requested rows, and in a quiet scene no dice at all. The reading is kept per message, so
 swiping or regenerating rolls fresh dice without asking the AI again. If the reading fails, that
-reply has no Requested rows and a warning says so; swipe to try again.
+reply has no Requested rows and a warning says so; swipe to try again. **Last roll** shows the AI's
+reading of your last message above the dice.
+
+Within one person's line, a narrower kind named beside a broader one is the one asked for ("anthro
+dog; Samoyed" is a Samoyed), and kinds named as alternatives stay alternatives ("a husky or a
+malamute"). If the same list of kinds lands on every member's line of a group as big as the list
+("there should be a Samoyed, a Doberman, a golden retriever and a husky" on each of four lines),
+they go one each, in the order named.
 
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it.

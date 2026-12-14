@@ -1093,6 +1093,7 @@ function compileRequests(spec, defs, noteRefs) {
     // said about him still gets a row with everything rolled.
     function readEach(list, player) {
         const out = [];
+        const mentionsOf = new Map();
         for (const item of [].concat(list || []).slice(0, max)) {
             const text = typeof item === 'string' ? item : String(item?.text ?? '');
             const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
@@ -1100,9 +1101,14 @@ function compileRequests(spec, defs, noteRefs) {
             const one = text.replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
             const found = one ? read(one, player) : [];
             const p = { species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} };
+            // "anthro dog, Samoyed" is a Samoyed: a kind that takes in a narrower one named beside it
+            // gives way to it. What is left ("a husky or a malamute") is either of them.
+            const named = found.map(q => q.species.names).filter(s => s?.size);
+            const specific = named.filter(s => !named.some(o => o !== s && o.size < s.size && [...o].every(n => s.has(n))));
+            const distinct = specific.filter((s, i) => specific.findIndex(o => o.size === s.size && [...o].every(n => s.has(n))) === i);
+            if (distinct.length) p.species.names = new Set(distinct.flatMap(s => [...s]));
             for (const q of found) {
-                // "a husky or a malamute" in one description is either of them
-                for (const k of ['names', 'forms']) if (q.species[k]) p.species[k] = new Set([...(p.species[k] || []), ...q.species[k]]);
+                if (q.species.forms) p.species.forms = new Set([...(p.species.forms || []), ...q.species.forms]);
                 p.tier ??= q.tier;
                 Object.assign(p.fix, q.fix);
                 for (const [k, v] of Object.entries(q.contains)) (p.contains[k] ??= []).push(...v);
@@ -1112,7 +1118,23 @@ function compileRequests(spec, defs, noteRefs) {
             }
             for (const [k, v] of Object.entries(p.add)) p.add[k] = [...new Set(v)];
             p.who = label || found.find(q => q.who)?.who || undefined;
+            mentionsOf.set(p, distinct);
             out.push(p);
+        }
+        // "There should be a Samoyed, a Doberman, a golden retriever and a husky" copied onto each
+        // of four lines is one each, in the order named, not any of the four for every one of them.
+        const groups = new Map();
+        for (const p of out) {
+            const m = mentionsOf.get(p);
+            if (m.length < 2) continue;
+            const key = m.map(s => [...s].sort().join('|')).join('||');
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(p);
+        }
+        for (const members of groups.values()) {
+            const m = mentionsOf.get(members[0]);
+            const disjoint = m.every((s, i) => m.every((o, j) => i === j || ![...s].some(n => o.has(n))));
+            if (members.length === m.length && disjoint) members.forEach((p, i) => { p.species.names = new Set(m[i]); });
         }
         return out;
     }
