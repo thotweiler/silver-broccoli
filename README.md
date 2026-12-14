@@ -129,6 +129,12 @@ extend them past the built-in top rungs. A `fits` part can also name a ladder of
 body part can get several comparisons (a hand that covers his head, and what one hand closes
 around), each on its own rungs.
 
+A roll can change how the rest of its row measures (1.18.0). Give any generator `"marks": ["mire"]`
+and, once it rolls, its row carries that mark; a `fits` part with `"scale": {"mire": 1.4}` comes out
+1.4 times as big on a marked row (sizes, lengths, and how much a burp, piss or load puts out), and one
+with `"when": "mire"` is listed only on marked rows. A mark lasts for the row it was rolled in, so the
+next row starts without it. The roll has to come before the body in the row's text.
+
 ### Rolling once per row, and switching on it
 
 A generator with `"once": "line"` is rolled once per row: every place the same row refers to it

@@ -1855,6 +1855,10 @@ export function compileCast(cast) {
                             }
                             return dims => terms.reduce((sum, [of, frac]) => sum + dims[of] * frac, 0);
                         };
+                        if (f.scale !== undefined && (typeof f.scale !== 'object' || Array.isArray(f.scale) || Object.values(f.scale).some(v => !(typeof v === 'number' && v > 0)))) {
+                            fail(at, 'scale must be like {"mire": 1.4}');
+                        }
+                        if (f.when !== undefined && (typeof f.when !== 'string' || !f.when)) fail(at, 'when must be a mark');
                         const need = name => measure(name) || fail(at, `needs ${name}`);
                         const ladder = name => ladders[name] || fail(at, `there is no ladder called "${name}"`);
                         switch (f.takes) {
@@ -1877,18 +1881,21 @@ export function compileCast(cast) {
                     if (!fits) return '';
                     const you = playerHeight;
                     const name = ctx.fill('{player}');
-                    const said = fitParts.map(p => {
+                    const marks = ctx.lineMarks || new Set();
+                    const said = fitParts.filter(p => !p.when || marks.has(p.when)).map(p => {
                         let r;
+                        const k = Object.entries(p.scale || {}).reduce((m, [mark, by]) => marks.has(mark) ? m * by : m, 1);
                         if (p.takes === 'reach') return `${name} ${rung(p.ladder, you / p.size(dims))}`;
                         if (p.takes === 'cock') {
-                            return `${p.part} ${rung(ladders.length, p.size(dims) / you)} and ${rung(ladders.thickness, p.thick(dims) / you)}`;
+                            return `${p.part} ${rung(ladders.length, k * p.size(dims) / you)} and ${rung(ladders.thickness, k * p.thick(dims) / you)}`;
                         }
                         if (['gas', 'liquid', 'solid'].includes(p.takes)) {
-                            const cubicFeet = (p.per * dims.weight) / 155 / 28.317;
+                            const cubicFeet = (k * p.per * dims.weight) / 155 / 28.317;
                             r = rung(p.ladder, cubicFeet / playerVolume);
                         } else {
-                            r = rung(p.ladder, p.size(dims) / you);
-                            if (p.long && p.long(dims) >= you && p.size(dims) >= 0.2 * you && !r.endsWith('all of him')) r += ' deep or all of him lengthwise';
+                            const size = k * p.size(dims);
+                            r = rung(p.ladder, size / you);
+                            if (p.long && k * p.long(dims) >= you && size >= 0.2 * you && !r.endsWith('all of him')) r += ' deep or all of him lengthwise';
                         }
                         return `${p.part} ${p.plural ? plural(r) : r}`;
                     });
@@ -1962,6 +1969,16 @@ export function compileCast(cast) {
             }
             default:
                 fail(path, `unknown type "${def.type}"`);
+        }
+        if (def.marks !== undefined) {
+            // A roll that changes how the rest of its row's body measures: a body's "fits" parts can
+            // scale by a mark ("scale": {"mire": 1.4}) or appear only with it ("when": "mire").
+            if (!Array.isArray(def.marks) || !def.marks.length || def.marks.some(m => typeof m !== 'string' || !m)) fail(path, 'marks must be a list of words');
+            const roll = gens[key];
+            gens[key] = ctx => {
+                def.marks.forEach(m => ctx.lineMarks.add(m));
+                return roll(ctx);
+            };
         }
         if (def.once === 'line') {
             // Rolled once per row: every reference in the same row gets the same value.
@@ -2051,6 +2068,8 @@ export function compileCast(cast) {
             lineSpecies: null,
             lineDims: null,
             lineTier: null,
+            // what this row has rolled that changes how its body measures ("marks" on a generator)
+            lineMarks: new Set(),
             used: (scope, key) => bucket(scope === 'render' ? renderUsed : lineUsed, key),
             memo(key, roll) {
                 if (!lineMemo.has(key)) lineMemo.set(key, roll());
@@ -2078,6 +2097,7 @@ export function compileCast(cast) {
                 ctx.lineForm = null;
                 ctx.lineSpecies = null;
                 ctx.lineDims = null;
+                ctx.lineMarks = new Set();
             },
         };
         return ctx;
