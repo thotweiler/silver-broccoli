@@ -202,7 +202,7 @@ hellhound"), and so is one with nothing between them but words the cast's patter
 Doberman maximum fire hellhound", "a feral cheetah maximum void cosmic cat"). Two species that share
 nothing stay two people ("a Samoyed husky"), as does anything joined by "and", "or" or a comma. A
 number that ranks someone ("a tier 3 hellhound", "a level-5 cosmic cat", "a 4/5 hellhound") counts
-nobody; "three tier-2 foxes" is still three (1.17.0).
+nobody; "three tier-2 foxes" is still three (1.17.0). Two patterns that read the same detail ("tier 3" and "strong") ask for it once (1.18.1).
 
 It reads words, not meaning, so it can't tell a new bear from one already in the story; a row
 nobody uses just goes unused. A sentence that opens on "he's", "she's" or "they're" and goes
