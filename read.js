@@ -1,0 +1,37 @@
+// The AI's half of reading a request: what it is asked, and reading its answer back.
+// The player's message goes to the AI, which lists the new characters it asks for, one line each;
+// generator.js then rolls a Requested row for each line.
+
+export const READ_SYSTEM = `You read a roleplay player's newest message and pick out the new characters it asks for, so that a dice roller can roll each of them. Reply with only the list described below.
+
+A new character is someone the message brings into the story for the first time, or asks to have generated or given a character card: someone arriving, stepping up or being introduced, someone the player asks a card for, and each member of a group the player asks for. People already in the story are not new: the player's own character ({player}), the people present in the scene, anyone already in the story by name, and anyone the message only talks to, about or around without bringing him in, such as people spoken to as a group. Someone the message only imagines, rules out or saves for later is not asked for now.
+
+Count carefully. A group's size comes from the message itself, and a count that includes {player} or the player ("N people including me", a household of N with him in it) leaves N minus one others.
+
+For each new character write one line: a hyphen, his label in square brackets, then what the message says about him. The label is a few words, in the message's own terms, for who he is, with his number in his group when he is one of several, written as "1 of 4". After the label comes one sentence of comma-separated details holding everything the message says about this one person, in the message's own words: his species, breed or kind of animal; anthro or feral; student or faculty, and his year or rank; age; field or major; wiping level; interests; favorite kinks; height, weight, size and how fat he is; his name if given; and anything else said about him. Whatever the message says about a whole group goes in full on every member's line. Leave out whatever the message doesn't say about him, so the dice roll it.
+
+If the message asks for no new character, reply with only the word NONE.`;
+
+export function readPrompt(message, player, present) {
+    return `Player's character: ${player}\nPresent in the scene: ${present || 'not recorded'}\n\nThe player's newest message:\n"""\n${message}\n"""`;
+}
+
+export function parseRead(answer) {
+    const text = String(answer ?? '').replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').trim();
+    const people = [];
+    for (const line of text.split(/\r?\n/)) {
+        const m = line.match(/^\s*(?:[-*•–]|\d{1,2}[.)])\s+(.*\S)\s*$/);
+        if (!m) continue;
+        let rest = m[1].replace(/^\*+\s*/, '').trim();
+        let who = '';
+        const label = rest.match(/^\[([^\]]{1,80})\]\s*[:–—-]?\s*/);
+        if (label) {
+            who = label[1].trim();
+            rest = rest.slice(label[0].length).replace(/^\*+\s*[:–—-]?\s*/, '').trim();
+        }
+        rest = rest.replace(/\s*\*+$/, '');
+        if (who || rest) people.push({ who, text: rest });
+    }
+    if (!people.length && !/\bNONE\b/.test(text)) throw new Error('its answer was not a list or NONE');
+    return people;
+}

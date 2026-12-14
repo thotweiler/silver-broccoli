@@ -1088,11 +1088,39 @@ function compileRequests(spec, defs, noteRefs) {
             Object.keys(p.fix).length || Object.keys(p.contains).length || Object.keys(p.add).length);
     }
 
+    // People already picked out of the player's message by the AI, one description each: each
+    // description is one person, whatever words it uses, and someone asked for with nothing
+    // said about him still gets a row with everything rolled.
+    function readEach(list, player) {
+        const out = [];
+        for (const item of [].concat(list || []).slice(0, max)) {
+            const text = typeof item === 'string' ? item : String(item?.text ?? '');
+            const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
+            const found = text.trim() ? read(text, player) : [];
+            const p = { species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} };
+            for (const q of found) {
+                // "a husky or a malamute" in one description is either of them
+                for (const k of ['names', 'forms']) if (q.species[k]) p.species[k] = new Set([...(p.species[k] || []), ...q.species[k]]);
+                p.tier ??= q.tier;
+                Object.assign(p.fix, q.fix);
+                for (const [k, v] of Object.entries(q.contains)) (p.contains[k] ??= []).push(...v);
+                for (const [k, v] of Object.entries(q.add)) (p.add[k] ??= []).push(...v);
+                if (q.ageRange) p.ageRange = [...q.ageRange];
+                if (q.bounds) p.bounds = mergeBounds(p.bounds, q.bounds);
+            }
+            for (const [k, v] of Object.entries(p.add)) p.add[k] = [...new Set(v)];
+            p.who = label || found.find(q => q.who)?.who || undefined;
+            out.push(p);
+        }
+        return out;
+    }
+
     const roll = spec.tierRoll;
     return {
         heading: spec.heading || '',
         rows: spec.rows,
         read,
+        readEach,
         tierFromRoll: ctx => {
             if (!roll) return firstTier;
             const v = String(ctx.fill(`{${roll.generator}}`));
@@ -1983,8 +2011,11 @@ export function compileCast(cast) {
         return ctx;
     }
 
-    function render(rng = cryptoRandom, vars = {}, { message = '', encounterPool = 'full' } = {}) {
-        const asked = requests && message ? requests.read(message, vars.player) : [];
+    // requested: the people the AI read the message as asking for ({who, text} each). Given, it
+    // replaces reading the message by its words, and an empty list means nobody was asked for.
+    function render(rng = cryptoRandom, vars = {}, { message = '', encounterPool = 'full', requested = null } = {}) {
+        const asked = !requests ? [] : Array.isArray(requested) ? requests.readEach(requested, vars.player)
+            : message ? requests.read(message, vars.player) : [];
         const wantRankUp = Boolean(rankUpRe && message && rankUpRe.test(message));
         // Requests take their opt-in layout; older casts retain the full layout.
         // Quiet scenes without requests or rank-ups need no dice. Open scenes retain a small incidental pool.
@@ -2067,5 +2098,7 @@ export function compileCast(cast) {
         macro: `castdice-${cast.id}`,
         render,
         read: (message, player) => (requests ? requests.read(message, player) : []),
+        readEach: (list, player) => (requests ? requests.readEach(list, player) : []),
+        takesRequests: Boolean(requests),
     };
 }
