@@ -154,7 +154,11 @@ extension sends your newest message (and the Present line of the last `<state>` 
 one) to the AI with one question: which new characters does this message ask for? The AI answers
 with one line per person, a label for who he is and everything the message says about him, or
 `NONE`. Each line becomes one Requested row, rolled from what the line says with everything else
-random; a person asked for with nothing said about him gets a row with everything rolled.
+random; a person asked for with nothing said about him gets a row with everything rolled. The AI
+writes each trait it names as the trait, a colon and your words ("temperament: grumpy"), so the
+cast's tag fields catch it: a trait the cast rolls as a list (`append` mode: interests, favorite
+kinks, temperament…) gets yours added to the rolled ones, and one it rolls as a single thing
+(`replace` mode: flaw, major…) takes yours in its place.
 
 So the AI decides who is being asked for and how many ("5 people including me" is four, "you guys
 stink" is nobody), and the dice decide everything you didn't. A message that asks for nobody new

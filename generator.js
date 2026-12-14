@@ -1096,7 +1096,9 @@ function compileRequests(spec, defs, noteRefs) {
         for (const item of [].concat(list || []).slice(0, max)) {
             const text = typeof item === 'string' ? item : String(item?.text ?? '');
             const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
-            const found = text.trim() ? read(text, player) : [];
+            // one description is one person: read it as a single sentence
+            const one = text.replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
+            const found = one ? read(one, player) : [];
             const p = { species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} };
             for (const q of found) {
                 // "a husky or a malamute" in one description is either of them
