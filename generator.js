@@ -1100,21 +1100,44 @@ function compileRequests(spec, defs, noteRefs) {
             // one description is one person: read it as a single sentence
             const one = text.replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
             const found = one ? read(one, player) : [];
+            // and once more as one run-on phrase, for what a field only sees within a phrase:
+            // "feral cheetah, void, maximum, cosmic cat" is one maximum void cosmic cat
+            const runOn = one.replace(/\s*[,;]+\s*/g, ' ');
+            const joined = runOn && runOn !== one ? read(runOn, player) : [];
             const p = { species: { names: null, forms: null }, tier: null, fix: {}, contains: {}, add: {} };
             // "anthro dog, Samoyed" is a Samoyed: a kind that takes in a narrower one named beside it
             // gives way to it. What is left ("a husky or a malamute") is either of them.
             const named = found.map(q => q.species.names).filter(s => s?.size);
             const specific = named.filter(s => !named.some(o => o !== s && o.size < s.size && [...o].every(n => s.has(n))));
-            const distinct = specific.filter((s, i) => specific.findIndex(o => o.size === s.size && [...o].every(n => s.has(n))) === i);
+            let distinct = specific.filter((s, i) => specific.findIndex(o => o.size === s.size && [...o].every(n => s.has(n))) === i);
+            // a kind that takes a base, named beside one of its bases, is that kind on that base:
+            // "feral cheetah; maximum void cosmic cat", "anthro Doberman; hellhound"
+            const based = distinct.filter(s => s.size === 1 && [...s][0] in bases);
+            if (based.length === 1 && distinct.length > 1) {
+                const kind = [...based[0]][0];
+                const plain = b => b.replace(/\{[^}]+\}\s*/g, '').toLowerCase();
+                const others = distinct.filter(s => s !== based[0]);
+                const fitting = others.map(s => baseItems[kind].filter(b => s.has(b) || [...s].some(n => n.toLowerCase() === plain(b))));
+                if (fitting.every(f => f.length)) {
+                    const choices = [...new Set(fitting.flat())];
+                    p.fix[bases[kind]] = choices.length === 1 ? choices[0] : { anyOf: choices };
+                    distinct = [based[0]];
+                }
+            }
             if (distinct.length) p.species.names = new Set(distinct.flatMap(s => [...s]));
             for (const q of found) {
                 if (q.species.forms) p.species.forms = new Set([...(p.species.forms || []), ...q.species.forms]);
                 p.tier ??= q.tier;
-                Object.assign(p.fix, q.fix);
+                for (const [k, v] of Object.entries(q.fix)) if (!(k in p.fix)) p.fix[k] = v;
                 for (const [k, v] of Object.entries(q.contains)) (p.contains[k] ??= []).push(...v);
                 for (const [k, v] of Object.entries(q.add)) (p.add[k] ??= []).push(...v);
                 if (q.ageRange) p.ageRange = [...q.ageRange];
                 if (q.bounds) p.bounds = mergeBounds(p.bounds, q.bounds);
+            }
+            // what only the run-on reading caught fills in what the phrase-by-phrase one left open
+            for (const q of joined) {
+                for (const [k, v] of Object.entries(q.fix)) if (!(k in p.fix)) p.fix[k] = v;
+                for (const [k, v] of Object.entries(q.contains)) for (const x of v) if (!(p.contains[k] ??= []).includes(x)) p.contains[k].push(x);
             }
             for (const [k, v] of Object.entries(p.add)) p.add[k] = [...new Set(v)];
             p.who = label || found.find(q => q.who)?.who || undefined;

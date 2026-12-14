@@ -171,7 +171,11 @@ Within one person's line, a narrower kind named beside a broader one is the one 
 dog; Samoyed" is a Samoyed), and kinds named as alternatives stay alternatives ("a husky or a
 malamute"). If the same list of kinds lands on every member's line of a group as big as the list
 ("there should be a Samoyed, a Doberman, a golden retriever and a husky" on each of four lines),
-they go one each, in the order named.
+they go one each, in the order named. A kind that takes a base (a hellhound, a cosmic cat) named on
+the same line as one of its bases is that kind on that base, wherever on the line each is
+("feral cheetah; maximum void cosmic cat" is a maximum void cosmic cat on a cheetah base), and a
+line is also read as one run-on phrase, so details a cast's fields only catch within a phrase (a
+cosmic cat's type and tier) still land when the line spreads them out.
 
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it.
