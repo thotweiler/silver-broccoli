@@ -201,7 +201,7 @@ if(process.env.CAST_FILE){
             rows.forEach((row,i)=>{
                 const f=k=>row.split(' | ').find(x=>x.startsWith(k+': '))?.slice(k.length+2);
                 assert.equal(f('Default'),['anthro Siberian husky','anthro Doberman','anthro Akita','anthro Samoyed'][i]);
-                assert.match(row,/^Requested \d \(student\)/);
+                assert.match(row,/^Requested \d \(student[;)]/);
                 const h=row.match(/Anthro: [\d,]+ lb, (\d+) ft(?: (\d+) in)? tall/);
                 assert.ok(h&&(+h[1]*12+ +(h[2]||0))>84,row.slice(0,200));
                 assert.match(f('Standing'),/freshman/);

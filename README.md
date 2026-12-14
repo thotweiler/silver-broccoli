@@ -197,6 +197,11 @@ people, not four more, unless the sentence says more, other or new people, or ha
 "Out of character" and "OOC" are nobody, and "Current status: housemate" on a pasted card brings
 no one in. "Over 7 feet" is more than 7 ft; "at least 7 feet" can be 7 ft exactly.
 
+A Requested row template can use `{who}`: who the row is for, in the message's own words, such
+as "husky, residents, 2nd of 4" or "polar bear". A word that only says there is someone
+("character", "guy", "someone") gives his place in the group instead. A request's `contains`
+value can name alternatives with `|`: "freshman|sophomore" is either standing.
+
 A list alias works for a list field in replace mode too: a cast can make "majoring in something
 magical" roll one of its magical majors, as interest kinds already do for interests.
 
