@@ -1044,6 +1044,15 @@ if(process.env.CAST_FILE){
         for(const req of shapes)for(const seed of seeds.slice(0,16))
             assert.deepEqual(requested(rollRead(actual,req,seed,'','quiet')).map(r=>field(r,'Default')),want);
     });
+    test('exported cast: a wiping level or an age written with a colon still lands',()=>{
+        const want={1:/^wipes his butt/,2:/^doesn't wipe, lightly/,3:/^doesn't wipe, and it builds up/,4:/^doesn't wipe, and it's packed in/};
+        for(const [lv,re] of Object.entries(want))for(const form of [`wiping level ${lv}`,`wiping level of ${lv}`,`wiping level: ${lv}`,`wiping: level ${lv}`,`wiping: ${lv}`])
+            for(const seed of seeds.slice(0,6)){
+                const r=requested(rollRead(actual,[{who:'r',text:`anthro Samoyed; freshman; ${form}; age: 25`}],seed,'','quiet'))[0];
+                assert.match(field(r,'Wiping')||'',re,`${form}: ${field(r,'Wiping')}`);
+                assert.equal(field(r,'Age'),'25');
+            }
+    });
     test('exported cast: four requested dogs come out as four dogs, freshmen, over 7 ft',()=>{
         const line='dog, freshman, wiping level of 4, enjoys wrestling and boxing as interests, extremely fat, over 7 feet tall';
         for(const seed of seeds){
