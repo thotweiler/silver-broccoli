@@ -310,8 +310,9 @@ function findBounds(sentence, populationOf, words = []) {
         let bounds = null, start = x.start, end = x.end, m;
         // A bare "maximum" or "minimum" after a size bounds it only where it ends that phrase: in
         // "35,000 lb, maximum void cosmic cat" it starts the next one, a tier.
-        const startsNext = mm => /(?:^|[\s,])(?:maximum|minimum|max\.?|min\.?)$/i.test(mm[0]) &&
-            /^\s+(?!(?:for|and|or|but|please|though|if|in|as|of|weight|height|size|tall|heavy)\b)[a-z]/i.test(after.slice(mm[0].length));
+        // "35,000 lb; maximum" is a weight and then a detail of its own.
+        const startsNext = mm => /(?:^|[\s,])(?:maximum|minimum|max\.?|min\.?)$/i.test(mm[0]) && (/,/.test(mm[0]) ||
+            /^\s+(?!(?:for|and|or|but|please|though|if|in|as|of|weight|height|size|tall|heavy)\b)[a-z]/i.test(after.slice(mm[0].length)));
         if ((m = MIN_AFTER.exec(after)) && !startsNext(m)) { bounds = { [lo]: x.value }; end += m[0].length; }
         else if ((m = MAX_AFTER.exec(after)) && !startsNext(m)) { bounds = { [hi]: x.value }; end += m[0].length; }
         else if ((m = MIN_BEFORE.exec(before))) {
@@ -1138,21 +1139,22 @@ function compileRequests(spec, defs, noteRefs) {
             let one = text.replace(formLeadIn, '')
                 .replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
             let found = one ? read(one, player) : [];
-            // The label is who he is in the message's own words ("the dark energy cheetah"), so a
-            // description that names no species, or only a wider kind the label narrows ("maximum
-            // void cosmic cat" for "the cheetah"), takes his species from it. Only the label's words
-            // for him count: not his place in a group ("1 of 2") or someone else he is named by
-            // ("the cheetah's roommate", "roommate of the cheetah"), and a label naming another
-            // species than the description leaves the description's.
+            // The label is who he is in the message's own words ("the dark energy cheetah"), so its
+            // words are read with the description whenever its species agrees with the description's
+            // or the description names none: "maximum void cosmic cat" for "the cheetah" is a
+            // cheetah, and "cheetah; maximum" for "the dark energy cheetah" is a void cosmic cat.
+            // Only the label's words for him count: not his place in a group ("1 of 2") or someone
+            // else he is named by ("the cheetah's roommate", "roommate of the cheetah"), and a label
+            // naming another species than the description is left out.
             if (label) {
                 const own = label.replace(/\b\d+\s+of\s+\d+\b/gi, ' ')
                     .replace(/\b(?:of|for|with|to|from|by|beside|behind|near|next to|and)\b[\s\S]*$/i, ' ')
                     .replace(/\b[\w-]+(?:['’]s|s['’])(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
                 const textNames = new Set(found.flatMap(q => [...(q.species.names || [])]));
                 const labelNames = (own ? read(own, player) : []).map(q => q.species.names).filter(s => s?.size);
-                const narrows = labelNames.length && (!textNames.size ||
-                    labelNames.every(s => s.size < textNames.size && [...s].every(n => textNames.has(n))));
-                if (narrows) {
+                const agrees = labelNames.length && (!textNames.size ||
+                    labelNames.every(s => [...s].some(n => textNames.has(n))));
+                if (agrees) {
                     one = one ? `${own}, ${one}` : own;
                     found = read(one, player);
                 }
@@ -1191,10 +1193,16 @@ function compileRequests(spec, defs, noteRefs) {
                 if (q.ageRange) p.ageRange = [...q.ageRange];
                 if (q.bounds) p.bounds = mergeBounds(p.bounds, q.bounds);
             }
-            // what only the run-on reading caught fills in what the phrase-by-phrase one left open
+            // what only the run-on reading caught fills in what the phrase-by-phrase one left open;
+            // it reads across details, so what it alone adds is loose: a row it makes impossible
+            // ("wiping level 4; maximum void cosmic cat" read as "level 4 ... void") is rolled again
+            // without it
             for (const q of joined) {
                 for (const [k, v] of Object.entries(q.fix)) if (!(k in p.fix)) p.fix[k] = v;
-                for (const [k, v] of Object.entries(q.contains)) for (const x of v) if (!(p.contains[k] ??= []).includes(x)) p.contains[k].push(x);
+                for (const [k, v] of Object.entries(q.contains)) for (const x of v) if (!(p.contains[k] ??= []).includes(x)) {
+                    p.contains[k].push(x);
+                    ((p.loose ??= {})[k] ??= []).push(x);
+                }
             }
             for (const [k, v] of Object.entries(p.add)) p.add[k] = [...new Set(v)];
             // Details that each name forms narrow him to the forms they share: "anthro or feral:
@@ -2235,7 +2243,19 @@ export function compileCast(cast) {
                         const b = person.bounds;
                         const meets = () => !b || !ctx.lineDims || ((b.wMin == null || ctx.lineDims.weight >= b.wMin * 0.97) && (b.wMax == null || ctx.lineDims.weight <= b.wMax * 1.03)
                             && (b.hMin == null || ctx.lineDims.height >= b.hMin - 1 / 12) && (b.hMax == null || ctx.lineDims.height <= b.hMax + 1 / 12));
-                        let row = roll(tier);
+                        let row;
+                        try {
+                            row = roll(tier);
+                        } catch (err) {
+                            // what only the run-on reading added gives way before the row does
+                            if (!(err instanceof RequestMismatchError) || !person.loose) throw err;
+                            for (const [k, v] of Object.entries(person.loose)) {
+                                person.contains[k] = (person.contains[k] || []).filter(x => !v.includes(x));
+                                if (!person.contains[k].length) delete person.contains[k];
+                            }
+                            person.loose = null;
+                            row = roll(tier);
+                        }
                         if (!person.tier && !meets()) {
                             for (const other of Object.keys(requests.rows).filter(t => t !== tier)) {
                                 const again = roll(other);
@@ -2245,7 +2265,7 @@ export function compileCast(cast) {
                         out.push(row);
                     } catch (err) {
                         if (!(err instanceof RequestMismatchError)) throw err;
-                        out.push(`Requested ${n + 1} (${tier}): [MISMATCH - ${err.message}]`);
+                        out.push(`Requested ${n + 1} (${tier}): [MISMATCH - ${err.message} No row for this person this reply: nothing about him is rolled, so he has no name, numbers or card until a later reply's dice.]`);
                     } finally {
                         ctx.person = null;
                         ctx.lineTier = null;

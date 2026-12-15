@@ -1186,6 +1186,28 @@ if(process.env.CAST_FILE){
             }
             assert.ok(cats>=100);
         });
+        if(/dark energy/.test(rawCast.requests.readDetails||''))test('exported cast: "wiping level 4" beside a tier is no tier, and a requested cosmic cat comes out whole however the reader writes him',()=>{
+            const lines=[
+                ['the cheetah','feral; cheetah; freshman; wiping level: 4; 35,000 lb; maximum void cosmic cat; favorite kinks: diaper play'],
+                ['the freshman feral cheetah','cheetah; feral; student: freshman; wiping level 4; 35,000lb; maximum dark energy cosmic cat; favorite kinks: diapers'],
+                ['the dark energy cheetah','feral; freshman; wiping level: 4; 35,000lb; maximum; sagging brown diaper; kinks: diaper kink'],
+                ['the cheetah','species: cheetah; anthro or feral: feral; student: freshman; wiping level: 4; weight: 35,000 lb; maximum void cosmic cat; favorite kinks: diaper play'],
+                ['the cheetah','freshman feral cheetah; wiping level 4; 35,000lb feral maximum dark energy cheetah; has a diaper kink'],
+                ['the cheetah','wiping level 4; dark energy cosmic cat; maximum; 35,000 lb; feral cheetah'],
+            ];
+            for(const [who,text] of lines)for(const seed of seeds.slice(0,6)){
+                const r=requested(rollRead(actual,[{who,text}],seed,'','open'))[0];
+                assert.ok(!/MISMATCH/.test(r),`${text}: ${r.slice(0,200)}`);
+                assert.equal(field(r,'Default'),'feral cheetah cosmic cat',text);
+                assert.match(field(r,'Cosmic cat'),/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/,text);
+                assert.match(field(r,'Feral'),/^35,050 lb/,text);
+                assert.match(field(r,'Feral'),/sitting or lying on him covers all of him/,text);
+                const kinks=field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'');
+                if(/diaper/.test(text)){assert.match(kinks,/diaper play$/,text);assert.equal(kinks.split(/, | and /).length,4,kinks)}
+                else assert.equal(kinks.split(/, | and /).length,3,kinks);
+                assert.match(field(r,'Wiping'),/packed/,text);
+            }
+        });
         if(/dark energy/.test(rawCast.requests.readDetails||''))test('exported cast: a cosmic cat or hellhound named by subtype or type alone is one',()=>{
             const cases=[
                 ['feral maximum dark energy cheetah; 35,000 lb',/^feral cheetah cosmic cat$/,/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/],
@@ -1255,6 +1277,8 @@ test('a bare maximum after a size starts the next phrase when words follow it in
     const b=m=>c.read(m).map(p=>p.bounds).filter(Boolean)[0];
     assert.deepEqual([b('A feral rottweiler, 35,000 lb, maximum strength.').wMin,b('A feral rottweiler, 35,000 lb, maximum strength.').wMax],[35000,35000]);
     assert.deepEqual([b('A feral rottweiler, 35,000 lb maximum.').wMin,b('A feral rottweiler, 35,000 lb maximum.').wMax],[undefined,35000]);
+    // a reader line's details: "35,000 lb; maximum" is a weight and then a detail of its own
+    assert.deepEqual([b('A feral rottweiler, 35,000 lb, maximum.').wMin,b('A feral rottweiler, 35,000 lb, maximum.').wMax],[35000,35000]);
     assert.deepEqual([b('A feral rottweiler, 35,000 lb max, please.').wMin,b('A feral rottweiler, 35,000 lb max, please.').wMax],[undefined,35000]);
     assert.deepEqual([b('A feral rottweiler, 9 ft tall minimum.').hMin,b('A feral rottweiler, 9 ft tall minimum.').hMax],[9,undefined]);
 });
