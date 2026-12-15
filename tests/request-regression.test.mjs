@@ -844,7 +844,7 @@ test('height and weight bounds keep requested rows inside them',()=>{
         if(/minimum|least/.test(message))assert.ok(heights.size>1,'a minimum is not an exact height: '+message);
     }
 });
-test('"taller than 90% of students" is measured against the tier\'s own rows, and an impossible bound gets the closest roll',()=>{
+test('"taller than 90% of students" is measured against the tier\'s own rows, and a weight no roll meets is the weight asked',()=>{
     const {cfg}=sizedFixture(),c=compileCast(cfg);
     const plain=[];
     for(let i=0;i<300;i++){const r=requested(roll(c,'An anthro wolf student.','plain-'+i))[0];plain.push(bodyOf(r).h)}
@@ -853,8 +853,10 @@ test('"taller than 90% of students" is measured against the tier\'s own rows, an
     for(const seed of seeds){
         const b=bodyOf(requested(roll(c,'An anthro wolf student taller and fatter than 90% of students.',seed))[0]);
         assert.ok(b.h>=p80,'taller than most: '+b.h);
+        // what the player gives replaces the roll: past every listed weight, the body is the one asked
         const f=bodyOf(requested(roll(c,'A feral wolf student over 500,000 lb.',seed))[0]);
-        assert.equal(f.w,150000);
+        assert.equal(f.w,500000);
+        assert.equal(f.h,13,'the closest line keeps its height');
     }
     const p=c.read('Two anthro wolf students. Both are bigger than most students.');
     assert.equal(p.length,2);
@@ -1200,7 +1202,7 @@ if(process.env.CAST_FILE){
                 assert.ok(!/MISMATCH/.test(r),`${text}: ${r.slice(0,200)}`);
                 assert.equal(field(r,'Default'),'feral cheetah cosmic cat',text);
                 assert.match(field(r,'Cosmic cat'),/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/,text);
-                assert.match(field(r,'Feral'),/^35,050 lb/,text);
+                assert.match(field(r,'Feral'),/^35,000 lb/,text);
                 assert.match(field(r,'Feral'),/sitting or lying on him covers all of him/,text);
                 const kinks=field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'');
                 if(/diaper/.test(text)){assert.match(kinks,/diaper play$/,text);assert.equal(kinks.split(/, | and /).length,4,kinks)}
@@ -1336,5 +1338,16 @@ test('details that each name forms narrow him to the ones they share, and forms 
             checkRow(requested(rollRead(c,[{who:'r',text}],seed,'','quiet'))[0],['red fox'],'feral');
         for(const text of ['red fox; anthro or feral; 600 lb','red fox; anthro; feral'])
             assert.ok(!/MISMATCH/.test(requested(rollRead(c,[{who:'r',text}],seed,'','quiet'))[0]),text);
+    }
+});
+
+test('a weight the player asks for that no listed weight meets is his weight, and a ready-made line is scaled to it',()=>{
+    const {cfg}=sizedFixture(),c=compileCast(cfg);
+    for(const seed of seeds){
+        const a=requested(roll(c,'An anthro wolf student, 20,000 lb.',seed))[0];
+        assert.match(a,/Body: 20,000 lb, \d+ ft(?: \d+ in)? tall, (\d+) ft(?: \d+ in)? wide/,a);
+        assert.ok(Number(/, (\d+) ft(?: \d+ in)? wide/.exec(a.slice(a.indexOf('Body:')))[1])>=5,'the extra weight goes into his width: '+a);
+        assert.equal(bodyOf(requested(roll(c,'A feral wolf student, 30,000 lb.',seed))[0]).w,30000);
+        assert.equal(bodyOf(requested(roll(c,'An anthro wolf student, 8,000 lb.',seed))[0]).w,8000);
     }
 });

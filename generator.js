@@ -1630,6 +1630,23 @@ export function compileCast(cast) {
         pick(x => { best = Math.min(best, test.score(x)); return false; });
         return best === Infinity ? pick(null) : pick(x => test.score(x) <= best + 1e-9);
     };
+    // A body's weight the player asked for that none of the cast's weights can meet is his weight
+    // all the same: what the player gives a person replaces that roll. Both ends asked: between
+    // them; one end: that end, or just under a ceiling.
+    const askedWeightOf = (ctx, have) => {
+        const b = ctx.person && boundsFor(ctx.person, ctx.lineForm, ctx.lineTier, ctx.lineSpecies);
+        if (!b || (b.wMin == null && b.wMax == null)) return undefined;
+        // a weight already within the asked one (as the row check allows) stands
+        if (have != null && (b.wMin == null || have >= b.wMin * 0.97) && (b.wMax == null || have <= b.wMax * 1.03)) return undefined;
+        const w = b.wMin != null && b.wMax != null ? (b.wMin + b.wMax) / 2 : b.wMin ?? b.wMax * 0.95;
+        if (!(w > 0)) return undefined;
+        const step = w >= 100000 ? 1000 : w >= 1000 ? 50 : 1;
+        return Math.round(w / step) * step;
+    };
+    const askedWeight = ctx => {
+        const w = askedWeightOf(ctx);
+        return w === undefined ? undefined : commas(w);
+    };
 
     for (const [key, raw] of Object.entries(defs)) {
         const d = raw?.like !== undefined && defs[raw.like] ? { ...defs[raw.like], ...raw } : raw;
@@ -1715,6 +1732,10 @@ export function compileCast(cast) {
                         }
                     }
                     if (size) {
+                        if (weightKeys.has(key) && !def.template && table.pickWhere(ctx.rng, x => size(x)) === undefined) {
+                            const w = askedWeight(ctx);
+                            if (w !== undefined) return w;
+                        }
                         const v = within(size, t => table.pickWhere(ctx.rng, x => !t || t(x)));
                         if (v !== undefined) return def.template ? ctx.fill(v) : v;
                     }
@@ -1739,6 +1760,10 @@ export function compileCast(cast) {
                     // a body's weight roll keeps to a requested row's weight bounds
                     const size = weightKeys.has(key) && sizeTest(ctx, key);
                     if (size) {
+                        if (table.pickWhere(ctx.rng, x => size(x)) === undefined) {
+                            const w = askedWeight(ctx);
+                            if (w !== undefined) return w;
+                        }
                         const v = within(size, t => table.pickWhere(ctx.rng, x => !t || t(x)));
                         if (v !== undefined) return v;
                     }
@@ -1985,8 +2010,16 @@ export function compileCast(cast) {
                     if (typeof def.source !== 'string' || !(def.source in defs)) fail(path, 'source must name a generator that rolls a size line');
                     refs.get(key).add(def.source);
                     gens[key] = ctx => {
-                        const line = String(gens[def.source](ctx));
-                        const dims = readSize(line);
+                        let line = String(gens[def.source](ctx));
+                        let dims = readSize(line);
+                        // a ready-made line that misses the weight the player asked for is that body
+                        // at his weight: the same height, the extra or missing weight in its width
+                        const asked = dims.weight > 0 ? askedWeightOf(ctx, dims.weight) : undefined;
+                        if (asked !== undefined && dims.width > 0) {
+                            const wide = dims.width * Math.sqrt(asked / dims.weight);
+                            line = line.replace(/^[\d,]+ lb/, `${commas(asked)} lb`).replace(/(, )([^,]+?)( wide)/, `$1${feetText(wide)}$3`);
+                            dims = readSize(line);
+                        }
                         if (!(dims.height > 0 && dims.width > 0 && dims.weight > 0)) throw new Error(`${key}: can't read weight, height and width from "${line}"`);
                         if (ctx.lineDims == null) ctx.lineDims = { weight: dims.weight, height: dims.height };
                         return line + fitText(ctx, dims);

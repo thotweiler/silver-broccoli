@@ -211,6 +211,12 @@ maximum void cosmic cat" run together as "level 4 … void cosmic cat maximum"),
 without it. ", maximum" after a size is a detail of its own, not a cap. A row that still can't be rolled
 says plainly that the person has no row this reply (1.21.0).
 
+A weight the player asks for is that person's weight even where none of the cast's weights can meet it:
+a body that works its size out from a weight roll takes the asked weight itself, and a ready-made size
+line keeps its height and takes the asked weight, with its width widened or narrowed to carry it. Both
+ends asked gives the middle, one end gives that end, and a ceiling alone gives a little under it
+(1.22.0).
+
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the
 AI to write down details of its own: `requests.readDetails` is a phrase that joins the list of
