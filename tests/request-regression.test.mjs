@@ -1210,6 +1210,20 @@ if(process.env.CAST_FILE){
                 assert.match(field(r,'Wiping'),/packed/,text);
             }
         });
+        if(/dark energy/.test(rawCast.requests.readDetails||''))test('exported cast: a dating pair each roll as themselves, a cosmic cat and a hellhound, with their bare kinks added',()=>{
+            for(const seed of seeds.slice(0,8)){
+                const [a,b]=requested(rollRead(actual,[
+                    {who:'the cheetah, 1 of 2',text:'freshman; feral; cheetah; wiping level 4; 23,000lb; maximum dark energy cosmic cat; diaper kink; relationship: dating the rottweiler'},
+                    {who:'the rottweiler, 2 of 2',text:'feral rottweiler; freshman; wiping level: 4; 65,000 lb; maximum mire hellhound; absolutely reeks; dating the cheetah; knew him before attending'}],seed,'','open'));
+                assert.equal(field(a,'Default'),'feral cheetah cosmic cat');
+                assert.match(field(a,'Cosmic cat'),/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/);
+                assert.match(field(a,'Feral'),/^23,000 lb/);
+                if(rawCast.requests.tagFields.feralKinks.patterns.some(x=>x.includes('lovers?')))assert.match(field(a,'Favorite kinks'),/diaper play \(his favorites/);
+                assert.equal(field(b,'Default'),'feral rottweiler hellhound');
+                assert.match(field(b,'Hellhound'),/^\[mire hellhound[^\]]*Maximum Hellhound/);
+                assert.match(field(b,'Feral'),/^65,000 lb/);
+            }
+        });
         if(/dark energy/.test(rawCast.requests.readDetails||''))test('exported cast: a cosmic cat or hellhound named by subtype or type alone is one',()=>{
             const cases=[
                 ['feral maximum dark energy cheetah; 35,000 lb',/^feral cheetah cosmic cat$/,/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/],
@@ -1355,4 +1369,18 @@ test('a weight the player asks for that no listed weight meets is his weight, an
     // an exact weight rolls his height from the bodies near it rather than always the same one
     const heights=new Set(Array.from({length:30},(_,i)=>bodyOf(requested(roll(c,'An anthro wolf student, 8,000 lb.','h'+i))[0]).h));
     assert.ok(heights.size>1,[...heights].join(', '));
+});
+
+test('a detail about how he stands with someone else is not his species, and the label decides between two species',()=>{
+    const c=compileCast(fixture());
+    for(const seed of seeds){
+        const rows=requested(rollRead(c,[
+            {who:'the Leonberger, 1 of 2',text:'feral Leonberger; freshman; dating the red fox; knew him before'},
+            {who:'the red fox, 2 of 2',text:'feral red fox; freshman; relationship: dating the Leonberger'}],seed,'','quiet'));
+        checkRow(rows[0],['Leonberger'],'feral');
+        checkRow(rows[1],['red fox'],'feral');
+        checkRow(requested(rollRead(c,[{who:'r',text:"anthro red fox; the Leonberger's boyfriend"}],seed,'','quiet'))[0],['red fox'],'anthro');
+        // two species in the details, the label naming one: that one
+        checkRow(requested(rollRead(c,[{who:'the arctic wolf',text:'feral; arctic wolf; red fox'}],seed,'','quiet'))[0],['arctic wolf'],'feral');
+    }
 });
