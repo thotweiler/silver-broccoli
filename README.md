@@ -99,7 +99,11 @@ Generator types:
   and `solid` for what comes out, sized by `per`: the liters a 155 lb body puts out at once,
   scaled by the body's weight. Sizes are fractions of the body's height, width or length; give
   more than one to add them together (`{"height": 0.36, "width": 0.15}`), for something like how
-  much of the player a sitter covers, which grows with both.
+  much of the player a sitter covers, which grows with both. `along` (1.19.0) says where each part
+  of a long body sits along it, in feet from its front end: its `marks` are a list of
+  `{"name": "head", "to": {...}}`, `{"name": "belly", "from": {...}, "to": {...}}` or
+  `{"name": "tail root", "at": {"length": 1}}`, giving "along his length from his nose (head to
+  2 ft 1 in; belly from 4 ft 3 in to 9 ft 6 in; tail root at 12 ft 2 in)".
 
 `"unique": "line"` keeps a list from repeating within one line (1st, 2nd and 3rd differ) and
 `"unique": "render"` keeps it from repeating anywhere in the block (names). When a list is shorter
@@ -182,6 +186,13 @@ the same line as one of its bases is that kind on that base, wherever on the lin
 ("feral cheetah; maximum void cosmic cat" is a maximum void cosmic cat on a cheetah base), and a
 line is also read as one run-on phrase, so details a cast's fields only catch within a phrase (a
 cosmic cat's type and tier) still land when the line spreads them out.
+
+A line whose details name no species, or only a wider kind ("maximum void cosmic cat"), takes the
+species from the person's own label ("[the dark energy cheetah]"), leaving out his place in a group
+("1 of 2") and anyone he is named by ("the cheetah's roommate"); a label naming another species than
+the details leaves the details' (1.19.0). A bare "maximum" or "minimum" after a size caps it only
+where it ends that phrase: "35,000 lb, maximum void cosmic cat" is 35,000 lb and a maximum tier, and
+"35,000 lb maximum" is at most 35,000 lb (1.19.0).
 
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the

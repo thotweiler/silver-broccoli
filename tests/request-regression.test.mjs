@@ -1219,3 +1219,55 @@ if(process.env.CAST_FILE){
         });
     }
 }
+
+test('a read description that names no species, or only a wider kind, takes his species from his own label',()=>{
+    const c=compileCast(fixture());
+    for(const seed of seeds){
+        const [a]=requested(rollRead(c,[{who:'the Leonberger',text:'feral; freshman'}],seed));
+        checkRow(a,['Leonberger'],'feral');
+        const [b]=requested(rollRead(c,[{who:'the arctic wolf, 1 of 2',text:'canine; anthro; freshman'}],seed));
+        checkRow(b,['arctic wolf'],'anthro');
+        // the description's own species stands against a label that names another
+        const [d]=requested(rollRead(c,[{who:'the Leonberger',text:'red fox; feral'}],seed));
+        checkRow(d,['red fox'],'feral');
+    }
+    // someone named by another person is not that person's species
+    const seen=new Set();
+    for(let i=0;i<40;i++)for(const who of ["the Leonberger's roommate",'roommate of the Leonberger'])
+        seen.add(field(requested(rollRead(c,[{who,text:'feral; canine'}],'lab'+i))[0],'Default'));
+    assert.ok(seen.size>1,[...seen].join(', '));
+});
+
+test('a bare maximum after a size starts the next phrase when words follow it in that phrase',()=>{
+    const f=fixture();f.requests.sizeBounds={populations:{student:['students'],faculty:['professors']},words:[]};
+    const c=compileCast(f);
+    const b=m=>c.read(m).map(p=>p.bounds).filter(Boolean)[0];
+    assert.deepEqual([b('A feral rottweiler, 35,000 lb, maximum strength.').wMin,b('A feral rottweiler, 35,000 lb, maximum strength.').wMax],[35000,35000]);
+    assert.deepEqual([b('A feral rottweiler, 35,000 lb maximum.').wMin,b('A feral rottweiler, 35,000 lb maximum.').wMax],[undefined,35000]);
+    assert.deepEqual([b('A feral rottweiler, 35,000 lb max, please.').wMin,b('A feral rottweiler, 35,000 lb max, please.').wMax],[undefined,35000]);
+    assert.deepEqual([b('A feral rottweiler, 9 ft tall minimum.').hMin,b('A feral rottweiler, 9 ft tall minimum.').hMax],[9,undefined]);
+});
+
+test('the reader\'s own "anthro or feral:" lead-in reads as the form it gives',()=>{
+    const c=compileCast(fixture());
+    for(const seed of seeds)checkRow(requested(rollRead(c,[{who:'r',text:'species: red fox; anthro or feral: feral; freshman'}],seed))[0],['red fox'],'feral');
+});
+
+test('an along part says where each part of a long body sits, in feet from its front end',()=>{
+    const c=compileCast({format:'cast-generator/1',id:'along',name:'Along',player:{height:5},
+        generators:{size:list(['30,000 lb, 7 ft 0 in tall, 7 ft 0 in wide, 12 ft 0 in long']),
+            body:{type:'body',source:'size',fits:{label:'next to {player}',parts:[
+                {part:'along his length from his nose',takes:'along',marks:[
+                    {name:'head',to:{height:0.3}},
+                    {name:'belly',from:{length:0.35},to:{length:0.75}},
+                    {name:'tail root',at:{length:1}}]}]}}},
+        layout:['{body}']});
+    const out=c.render(seededRandom('a'),{player:'Pat'},{message:''});
+    assert.match(out,/next to Pat: along his length from his nose \(head to 2 ft 1 in; belly from 4 ft 2 in to 9 ft; tail root at 12 ft\)$/);
+    const bad=marks=>()=>compileCast({format:'cast-generator/1',id:'b',generators:{size:list(['1 lb, 1 ft 0 in tall, 1 ft 0 in wide, 1 ft 0 in long']),
+        body:{type:'body',source:'size',fits:{parts:[{part:'x',takes:'along',marks}]}}},layout:['{body}']});
+    assert.throws(bad([]),/marks must be a list/);
+    assert.throws(bad([{name:'x',at:{length:1},to:{length:1}}]),/needs either/);
+    assert.throws(bad([{name:'x',from:{length:1}}]),/without "to"/);
+    assert.throws(bad([{name:'x',at:{girth:1}}]),/must be like/);
+});
