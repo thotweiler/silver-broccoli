@@ -204,6 +204,13 @@ each name forms narrows to the ones they share ("anthro or feral: feral", "anthr
 "feral; anthro or feral (feral)" are feral), and the reader's own "anthro or feral:" lead-in in any
 order is left out (1.20.0).
 
+The label's own words are read with the line whenever its species agrees with the details' or the
+details name none, so "[the dark energy cheetah] cheetah; feral; maximum" is a maximum void cosmic
+cat. What only the run-on reading adds is loose: if it makes the row impossible ("wiping level 4;
+maximum void cosmic cat" run together as "level 4 … void cosmic cat maximum"), the row is rolled again
+without it. ", maximum" after a size is a detail of its own, not a cap. A row that still can't be rolled
+says plainly that the person has no row this reply (1.21.0).
+
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the
 AI to write down details of its own: `requests.readDetails` is a phrase that joins the list of
