@@ -308,8 +308,12 @@ function findBounds(sentence, populationOf, words = []) {
         const after = sentence.slice(x.end);
         const lo = x.kind + 'Min', hi = x.kind + 'Max';
         let bounds = null, start = x.start, end = x.end, m;
-        if ((m = MIN_AFTER.exec(after))) { bounds = { [lo]: x.value }; end += m[0].length; }
-        else if ((m = MAX_AFTER.exec(after))) { bounds = { [hi]: x.value }; end += m[0].length; }
+        // A bare "maximum" or "minimum" after a size bounds it only where it ends that phrase: in
+        // "35,000 lb, maximum void cosmic cat" it starts the next one, a tier.
+        const startsNext = mm => /(?:^|[\s,])(?:maximum|minimum|max\.?|min\.?)$/i.test(mm[0]) &&
+            /^\s+(?!(?:for|and|or|but|please|though|if|in|as|of|weight|height|size|tall|heavy)\b)[a-z]/i.test(after.slice(mm[0].length));
+        if ((m = MIN_AFTER.exec(after)) && !startsNext(m)) { bounds = { [lo]: x.value }; end += m[0].length; }
+        else if ((m = MAX_AFTER.exec(after)) && !startsNext(m)) { bounds = { [hi]: x.value }; end += m[0].length; }
         else if ((m = MIN_BEFORE.exec(before))) {
             // "over 7 feet" is more than 7 ft; "at least 7 feet" can be 7 ft
             const past = /(?:over|above|more\s+than|upwards\s+of|taller\s+than|heavier\s+than|bigger\s+than)\s*$/i.test(m[0]);
@@ -1127,8 +1131,29 @@ function compileRequests(spec, defs, noteRefs) {
             const text = typeof item === 'string' ? item : String(item?.text ?? '');
             const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
             // one description is one person: read it as a single sentence
-            const one = text.replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
-            const found = one ? read(one, player) : [];
+            // The reader's own name for a detail ("anthro or feral: feral") is not part of what it says.
+            let one = text.replace(/\banthro or feral\s*:\s*/gi, '')
+                .replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
+            let found = one ? read(one, player) : [];
+            // The label is who he is in the message's own words ("the dark energy cheetah"), so a
+            // description that names no species, or only a wider kind the label narrows ("maximum
+            // void cosmic cat" for "the cheetah"), takes his species from it. Only the label's words
+            // for him count: not his place in a group ("1 of 2") or someone else he is named by
+            // ("the cheetah's roommate", "roommate of the cheetah"), and a label naming another
+            // species than the description leaves the description's.
+            if (label) {
+                const own = label.replace(/\b\d+\s+of\s+\d+\b/gi, ' ')
+                    .replace(/\b(?:of|for|with|to|from|by|beside|behind|near|next to|and)\b[\s\S]*$/i, ' ')
+                    .replace(/\b[\w-]+(?:['’]s|s['’])(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
+                const textNames = new Set(found.flatMap(q => [...(q.species.names || [])]));
+                const labelNames = (own ? read(own, player) : []).map(q => q.species.names).filter(s => s?.size);
+                const narrows = labelNames.length && (!textNames.size ||
+                    labelNames.every(s => s.size < textNames.size && [...s].every(n => textNames.has(n))));
+                if (narrows) {
+                    one = one ? `${own}, ${one}` : own;
+                    found = read(one, player);
+                }
+            }
             // and once more as one run-on phrase, for what a field only sees within a phrase:
             // "feral cheetah, void, maximum, cosmic cat" is one maximum void cosmic cat
             const runOn = one.replace(/\s*[,;]+\s*/g, ' ');
@@ -1841,7 +1866,7 @@ export function compileCast(cast) {
                 const ladders = { ...LADDERS, ...(cast.ladders || {}) };
                 const KINDS = {
                     reach: ['ladder'], into: ['depth', 'length?'], mouth: ['size'], hole: ['size'], cover: ['size'],
-                    cock: ['length', 'thickness'], gas: ['per'], liquid: ['per'], solid: ['per'],
+                    cock: ['length', 'thickness'], gas: ['per'], liquid: ['per'], solid: ['per'], along: ['marks'],
                 };
                 let fitParts = [];
                 if (fits) {
@@ -1849,16 +1874,15 @@ export function compileCast(cast) {
                     fitParts = fits.parts.map((f, n) => {
                         const at = `${path}.fits.parts[${n}]`;
                         if (typeof f.part !== 'string' || !KINDS[f.takes]) fail(at, `needs a part name and takes: ${Object.keys(KINDS).join(', ')}`);
-                        const measure = name => {
-                            const spec = f[name];
-                            if (spec === undefined) return null;
-                            // One measure or several added together: {"width": 0.25} or {"height": 0.36, "width": 0.15}.
-                            const terms = Object.entries(spec);
+                        // One measure or several added together: {"width": 0.25} or {"height": 0.36, "width": 0.15}.
+                        const measureOf = (spec, name) => {
+                            const terms = spec && typeof spec === 'object' && !Array.isArray(spec) ? Object.entries(spec) : [];
                             if (!terms.length || terms.some(([of, frac]) => !['height', 'width', 'length'].includes(of) || !(frac > 0))) {
                                 fail(at, `${name} must be like {"width": 0.25} or {"height": 0.36, "width": 0.15}`);
                             }
                             return dims => terms.reduce((sum, [of, frac]) => sum + dims[of] * frac, 0);
                         };
+                        const measure = name => f[name] === undefined ? null : measureOf(f[name], name);
                         if (f.scale !== undefined && (typeof f.scale !== 'object' || Array.isArray(f.scale) || Object.values(f.scale).some(v => !(typeof v === 'number' && v > 0)))) {
                             fail(at, 'scale must be like {"mire": 1.4}');
                         }
@@ -1867,6 +1891,27 @@ export function compileCast(cast) {
                         const ladder = name => ladders[name] || fail(at, `there is no ladder called "${name}"`);
                         switch (f.takes) {
                             case 'reach': return { ...f, ladder: ladder(f.ladder), size: dims => dims.height };
+                            // Where each part of a long body sits along it, in feet from its front end:
+                            // {"name": "head", "to": {"height": 0.3}}, {"name": "belly", "from": {...}, "to": {...}},
+                            // {"name": "tail root", "at": {"length": 1}}.
+                            case 'along': {
+                                if (!Array.isArray(f.marks) || !f.marks.length) fail(at, 'marks must be a list of {"name", "at"} or {"name", "from", "to"}');
+                                const marks = f.marks.map((m, i) => {
+                                    const where = `marks[${i}]`;
+                                    if (!m || typeof m.name !== 'string' || !m.name) fail(at, `${where} needs a name`);
+                                    if ((m.at === undefined) === (m.from === undefined && m.to === undefined) || (m.at !== undefined && (m.from !== undefined || m.to !== undefined))) {
+                                        fail(at, `${where} needs either "at", or "to" with or without "from"`);
+                                    }
+                                    if (m.from !== undefined && m.to === undefined) fail(at, `${where} has "from" without "to"`);
+                                    return {
+                                        name: m.name,
+                                        at: m.at === undefined ? null : measureOf(m.at, `${where}.at`),
+                                        from: m.from === undefined ? null : measureOf(m.from, `${where}.from`),
+                                        to: m.to === undefined ? null : measureOf(m.to, `${where}.to`),
+                                    };
+                                });
+                                return { ...f, marks };
+                            }
                             case 'into': return { ...f, ladder: ladder('into'), size: need('depth'), long: measure('length') };
                             case 'cock': return { ...f, size: need('length'), thick: need('thickness') };
                             case 'gas': case 'liquid': case 'solid':
@@ -1890,6 +1935,11 @@ export function compileCast(cast) {
                         let r;
                         const k = Object.entries(p.scale || {}).reduce((m, [mark, by]) => marks.has(mark) ? m * by : m, 1);
                         if (p.takes === 'reach') return `${name} ${rung(p.ladder, you / p.size(dims))}`;
+                        if (p.takes === 'along') {
+                            const spots = p.marks.map(m => m.at ? `${m.name} at ${feetText(m.at(dims))}`
+                                : m.from ? `${m.name} from ${feetText(m.from(dims))} to ${feetText(m.to(dims))}` : `${m.name} to ${feetText(m.to(dims))}`);
+                            return `${p.part} (${spots.join('; ')})`;
+                        }
                         if (p.takes === 'cock') {
                             return `${p.part} ${rung(ladders.length, k * p.size(dims) / you)} and ${rung(ladders.thickness, k * p.thick(dims) / you)}`;
                         }
