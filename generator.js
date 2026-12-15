@@ -1124,6 +1124,8 @@ function compileRequests(spec, defs, noteRefs) {
     // People already picked out of the player's message by the AI, one description each: each
     // description is one person, whatever words it uses, and someone asked for with nothing
     // said about him still gets a row with everything rolled.
+    const formKeys = Object.keys(spec.forms || {}).map(escapeRe).join('|');
+    const formLeadIn = formKeys ? new RegExp(`(?<![\\w'’-])(?:${formKeys})(?:\\s*(?:or|and|\\/)\\s*(?:${formKeys}))+\\s*:\\s*`, 'gi') : /(?!)/g;
     function readEach(list, player) {
         const out = [];
         const mentionsOf = new Map();
@@ -1131,8 +1133,9 @@ function compileRequests(spec, defs, noteRefs) {
             const text = typeof item === 'string' ? item : String(item?.text ?? '');
             const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
             // one description is one person: read it as a single sentence
-            // The reader's own name for a detail ("anthro or feral: feral") is not part of what it says.
-            let one = text.replace(/\banthro or feral\s*:\s*/gi, '')
+            // The reader's own name for a detail ("anthro or feral: feral", "anthro/feral: feral")
+            // is not part of what it says.
+            let one = text.replace(formLeadIn, '')
                 .replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
             let found = one ? read(one, player) : [];
             // The label is who he is in the message's own words ("the dark energy cheetah"), so a
@@ -1194,6 +1197,14 @@ function compileRequests(spec, defs, noteRefs) {
                 for (const [k, v] of Object.entries(q.contains)) for (const x of v) if (!(p.contains[k] ??= []).includes(x)) p.contains[k].push(x);
             }
             for (const [k, v] of Object.entries(p.add)) p.add[k] = [...new Set(v)];
+            // Details that each name forms narrow him to the forms they share: "anthro or feral:
+            // feral" is feral. Details that disagree ("anthro; feral") leave either.
+            if (p.species.forms?.size > 1) {
+                const sets = text.replace(formLeadIn, '').split(/\s*[\n;]+\s*/).filter(Boolean)
+                    .map(piece => new Set(read(piece, player).flatMap(q => [...(q.species.forms || [])]))).filter(f => f.size);
+                const shared = [...p.species.forms].filter(f => sets.every(set => set.has(f)));
+                if (shared.length && shared.length < p.species.forms.size) p.species.forms = new Set(shared);
+            }
             p.who = label || found.find(q => q.who)?.who || undefined;
             mentionsOf.set(p, distinct);
             out.push(p);
@@ -1655,7 +1666,11 @@ export function compileCast(cast) {
                             return branch?.type === 'species' && Object.entries(branch.items || {}).some(([sp, fs]) =>
                                 (!names || names.has(sp)) && Object.keys(fs).some(f => !forms || forms.has(f)));
                         };
-                        const has = want?.contains?.[key] || [];
+                        // The forms asked for are any of them, and eligible() already holds the row to
+                        // those: a form word is not also a tag every branch must carry, or "anthro or
+                        // feral" would ask for a branch that is both.
+                        const formWords = new Set(Object.keys(cast.requests?.forms || {}));
+                        const has = (want?.contains?.[key] || []).filter(t => !formWords.has(t));
                         // Size words are approximate sentence-level hints, not
                         // dimensional constraints. Contradictory hints cancel,
                         // but all other explicit constraints still apply.
@@ -2032,6 +2047,25 @@ export function compileCast(cast) {
             gens[key] = ctx => {
                 def.marks.forEach(m => ctx.lineMarks.add(m));
                 return roll(ctx);
+            };
+        }
+        if (def.drop !== undefined) {
+            // A roll that leaves some of its items out on a row carrying a mark: "drop": {"cosmic":
+            // ["Spellcraft", ...]} keeps a cosmic cat's major or hobbies off magic. The roll is made
+            // again until it holds none of them, so the rest keep their weights; an item asked for
+            // by name stays if nothing else will do.
+            if (!def.drop || typeof def.drop !== 'object' || Array.isArray(def.drop) ||
+                Object.values(def.drop).some(v => !Array.isArray(v) || !v.length || v.some(x => typeof x !== 'string' || !x))) {
+                fail(path, 'drop must be like {"mark": ["item", ...]}');
+            }
+            const dropRes = Object.entries(def.drop).map(([mark, items]) =>
+                [mark, new RegExp(`(?<![\\w'’-])(?:${[...items].sort((a, b) => b.length - a.length).map(escapeRe).join('|')})(?![\\w'’-])`, 'i')]);
+            const roll = gens[key];
+            gens[key] = ctx => {
+                const res = dropRes.filter(([mark]) => ctx.lineMarks?.has(mark)).map(([, re]) => re);
+                let v = roll(ctx);
+                for (let i = 0; res.length && i < 40 && res.some(re => re.test(String(v))); i++) v = roll(ctx);
+                return v;
             };
         }
         if (def.once === 'line') {
