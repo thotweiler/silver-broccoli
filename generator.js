@@ -1126,6 +1126,8 @@ function compileRequests(spec, defs, noteRefs) {
     // People already picked out of the player's message by the AI, one description each: each
     // description is one person, whatever words it uses, and someone asked for with nothing
     // said about him still gets a row with everything rolled.
+    const RELATION_PIECE = /^(?:(?:he(?:'s| is)|they(?:'re| are)|is|are|was|were)\s+)?(?:clearly\s+|obviously\s+)?(?:dating|married to|engaged to|in love with|(?:boy|girl)friends? (?:of|with)|partners? (?:of|with)|mates? (?:of|with)|(?:best )?friends? (?:of|with)|roommates? (?:of|with)|together with|close to|related to|brothers? (?:of|with)|knew|knows|met)\b/i;
+    const OTHERS_PIECE = /^(?:the\s+)?[\w'’ -]{1,40}?['’]s\s+(?:boyfriend|girlfriend|partner|mate|friend|best friend|roommate|husband|lover|brother)\b/i;
     const formKeys = Object.keys(spec.forms || {}).map(escapeRe).join('|');
     const formLeadIn = formKeys ? new RegExp(`(?<![\\w'’-])(?:${formKeys})(?:\\s*(?:or|and|\\/)\\s*(?:${formKeys}))+\\s*:\\s*`, 'gi') : /(?!)/g;
     function readEach(list, player) {
@@ -1135,9 +1137,17 @@ function compileRequests(spec, defs, noteRefs) {
             const text = typeof item === 'string' ? item : String(item?.text ?? '');
             const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
             // one description is one person: read it as a single sentence
+            // A detail about how he stands with someone else ("dating the cheetah", "the cheetah's
+            // boyfriend", "relationship: knew him before") is about that other person as much as him,
+            // and gives the dice nothing to roll for him: the other's species is not his.
+            const aboutOthers = piece => {
+                const p = piece.replace(/^\s*[a-z][a-z ]{0,24}:\s*/i, '');
+                return RELATION_PIECE.test(p) || OTHERS_PIECE.test(p);
+            };
+            const ownText = text.split(/\s*[\n;]+\s*/).filter(x => x && !aboutOthers(x)).join('; ');
             // The reader's own name for a detail ("anthro or feral: feral", "anthro/feral: feral")
             // is not part of what it says.
-            let one = text.replace(formLeadIn, '')
+            let one = ownText.replace(formLeadIn, '')
                 .replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
             let found = one ? read(one, player) : [];
             // The label is who he is in the message's own words ("the dark energy cheetah"), so its
@@ -1147,12 +1157,13 @@ function compileRequests(spec, defs, noteRefs) {
             // Only the label's words for him count: not his place in a group ("1 of 2") or someone
             // else he is named by ("the cheetah's roommate", "roommate of the cheetah"), and a label
             // naming another species than the description is left out.
+            let labelNames = [];
             if (label) {
                 const own = label.replace(/\b\d+\s+of\s+\d+\b/gi, ' ')
                     .replace(/\b(?:of|for|with|to|from|by|beside|behind|near|next to|and)\b[\s\S]*$/i, ' ')
                     .replace(/\b[\w-]+(?:['’]s|s['’])(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
                 const textNames = new Set(found.flatMap(q => [...(q.species.names || [])]));
-                const labelNames = (own ? read(own, player) : []).map(q => q.species.names).filter(s => s?.size);
+                labelNames = (own ? read(own, player) : []).map(q => q.species.names).filter(s => s?.size);
                 const agrees = labelNames.length && (!textNames.size ||
                     labelNames.every(s => [...s].some(n => textNames.has(n))));
                 if (agrees) {
@@ -1184,6 +1195,12 @@ function compileRequests(spec, defs, noteRefs) {
                     distinct = [based[0]];
                 }
             }
+            // several kinds left that are none of them the others' narrower kind, and a label naming
+            // one of them: the label is who he is
+            if (distinct.length > 1 && labelNames.length) {
+                const his = distinct.filter(s => labelNames.some(l => [...s].some(n => l.has(n))));
+                if (his.length && his.length < distinct.length) distinct = his;
+            }
             if (distinct.length) p.species.names = new Set(distinct.flatMap(s => [...s]));
             for (const q of found) {
                 if (q.species.forms) p.species.forms = new Set([...(p.species.forms || []), ...q.species.forms]);
@@ -1209,7 +1226,7 @@ function compileRequests(spec, defs, noteRefs) {
             // Details that each name forms narrow him to the forms they share: "anthro or feral:
             // feral" is feral. Details that disagree ("anthro; feral") leave either.
             if (p.species.forms?.size > 1) {
-                const sets = text.replace(formLeadIn, '').split(/\s*[\n;]+\s*/).filter(Boolean)
+                const sets = ownText.replace(formLeadIn, '').split(/\s*[\n;]+\s*/).filter(Boolean)
                     .map(piece => new Set(read(piece, player).flatMap(q => [...(q.species.forms || [])]))).filter(f => f.size);
                 const shared = [...p.species.forms].filter(f => sets.every(set => set.has(f)));
                 if (shared.length && shared.length < p.species.forms.size) p.species.forms = new Set(shared);

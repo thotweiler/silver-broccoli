@@ -219,6 +219,11 @@ for a range, inside it, moved to its nearer end if it can't be. The difference g
 width. "Between 5,000 and 6,000 lb" and other ranges whose first number has thousands commas are read
 (1.22.1).
 
+A detail about how a person stands with someone else ("dating the cheetah", "the cheetah's boyfriend",
+"relationship: knew him before") is left out of what the dice read for him, so the other person's
+species isn't his. When a line still names several species, none narrower than another, and his label
+names one of them, that one is his (1.22.2).
+
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the
 AI to write down details of its own: `requests.readDetails` is a phrase that joins the list of
