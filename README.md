@@ -212,10 +212,12 @@ without it. ", maximum" after a size is a detail of its own, not a cap. A row th
 says plainly that the person has no row this reply (1.21.0).
 
 A weight the player asks for is that person's weight even where none of the cast's weights can meet it:
-a body that works its size out from a weight roll takes the asked weight itself, and a ready-made size
-line keeps its height and takes the asked weight, with its width widened or narrowed to carry it. Both
-ends asked gives the middle, one end gives that end, and a ceiling alone gives a little under it
-(1.22.0).
+a body that works its size out from a weight roll takes the asked weight itself (1.22.0). A ready-made
+size line is rolled like anyone's, so his height comes from the dice: for an exact weight, from the
+bodies near it (or all of them, past every listed weight), and the line is then set to that weight;
+for a range, inside it, moved to its nearer end if it can't be. The difference goes into the line's
+width. "Between 5,000 and 6,000 lb" and other ranges whose first number has thousands commas are read
+(1.22.1).
 
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the
