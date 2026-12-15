@@ -105,6 +105,10 @@ Generator types:
   `{"name": "tail root", "at": {"length": 1}}`, giving "along his length from his nose (head to
   2 ft 1 in; belly from 4 ft 3 in to 9 ft 6 in; tail root at 12 ft 2 in)".
 
+`"drop": {"mark": ["item", ...]}` (1.20.0) leaves those items out of a roll on a row that carries
+the mark (a roll with `"marks"` sets it): a cosmic cat's row drops magical majors and hobbies. The roll
+is made again until it holds none of them, so the rest keep their weights.
+
 `"unique": "line"` keeps a list from repeating within one line (1st, 2nd and 3rd differ) and
 `"unique": "render"` keeps it from repeating anywhere in the block (names). When a list is shorter
 than the line, it starts over.
@@ -193,6 +197,12 @@ species from the person's own label ("[the dark energy cheetah]"), leaving out h
 the details leaves the details' (1.19.0). A bare "maximum" or "minimum" after a size caps it only
 where it ends that phrase: "35,000 lb, maximum void cosmic cat" is 35,000 lb and a maximum tier, and
 "35,000 lb maximum" is at most 35,000 lb (1.19.0).
+
+Forms named in a request are alternatives: "anthro or feral" asks for either, never for a row that is
+both, so a request that names both forms no longer comes back as a MISMATCH. A line whose details
+each name forms narrows to the ones they share ("anthro or feral: feral", "anthro/feral: feral" and
+"feral; anthro or feral (feral)" are feral), and the reader's own "anthro or feral:" lead-in in any
+order is left out (1.20.0).
 
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the

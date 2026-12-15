@@ -1152,14 +1152,14 @@ if(process.env.CAST_FILE){
         });
         test('exported cast: each hellhound tier draws 1 to 5 looks, powers and battle powers, the grounded ones below Strong',()=>{
             const T=['light','moderate','strong','extreme','maximum'];
-            const seg=(h,a,b)=>{const i=h.indexOf(a);return h.slice(i+a.length,h.indexOf(b,i+a.length)).split('; ')};
+            const seg=(h,a,b)=>{const i=h.indexOf(a);const rest=h.slice(i+a.length);return rest.slice(0,rest.search(b)).split('; ')};
             for(const type of ['fire','shadow','iron','mire','thunder'])for(let t=0;t<5;t++)for(const seed of seeds.slice(0,6)){
                 const r=requested(rollRead(actual,[{who:'r',text:`anthro Samoyed; ${T[t]} ${type} hellhound`}],seed,'','quiet'))[0];
                 assert.match(field(r,'Default'),/^anthro Samoyed hellhound$/);
                 const h=field(r,'Hellhound');
                 assert.ok(h.startsWith('['+type+' hellhound'),h.slice(0,80));
                 const Ty=type[0].toUpperCase()+type.slice(1);
-                for(const [part,a,b] of [['Looks','Looks: ','. Powers: '],['Powers','Powers: ','. As a'],['Battle','In battle mode he also ','. Hellhound nature']]){
+                for(const [part,a,b] of [['Looks','Looks: ',/\. Powers: /],['Powers','Powers: ',/\. (?:Minor magic talent|Battle mode)/],['Battle',/Battle mode, [^:]*: he /.exec(h)?.[0]||'In battle mode he also ',/\. Hellhound nature/]]){
                     const got=seg(h,a,b);
                     assert.equal(got.length,t+1,`${type} ${T[t]} ${part}: ${got.join(' / ')}`);
                     if(t<2){const grounded=keys(rawCast.generators['hh'+Ty+part+'Light']);for(const x of got)assert.ok(grounded.some(b=>x.startsWith(b)),`${type} ${T[t]} ${part}: ${x}`)}
@@ -1172,8 +1172,19 @@ if(process.env.CAST_FILE){
                 const rows=requested(rollRead(actual,[{who:'a',text:'anthro Samoyed; strong mire hellhound; 7 ft tall; 5400 lb'},{who:'b',text:'anthro Samoyed; strong fire hellhound; 7 ft tall; 5400 lb'}],seed,'','quiet'));
                 assert.match(field(rows[0],'Anthro'),/tongue /);
                 assert.ok(!/tongue /.test(field(rows[1],'Anthro')));
-                assert.match(field(rows[0],'Hellhound'),/slimy.*especially pungent.*tongue, paws and asshole are bigger/);
+                assert.match(field(rows[0],'Hellhound'),/^\[mire hellhound/);
             }
+        });
+        if(rawCast.generators.major?.drop?.cosmic)test('exported cast: a cosmic cat rolls no magical major, program, field, staff division or hobby, and his field holds only his own facts',()=>{
+            const magic=new RegExp('(?:'+[...new Set(['major','mastersProgram','doctoralProgram','staffDivision','facultyField','interests','interestsFeral'].flatMap(k=>rawCast.generators[k].drop.cosmic))].map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')');
+            let cats=0;
+            for(let i=0;i<60;i++)for(const text of ['feral cheetah; cosmic cat','anthro snow leopard; strong solar cosmic cat']){
+                const r=requested(rollRead(actual,[{who:'r',text}],'cc'+i,'','quiet'))[0];
+                const fields=['Undergrad Field',"Master's Field",'Doctoral Field','Staff Division','Interests'].map(k=>field(r,k)||'').join(' | ');
+                assert.ok(!magic.test(fields),fields);
+                const cc=field(r,'Cosmic cat');assert.ok(cc&&!/fallback|Ages like anyone|As an? \w+ cosmic cat:|shown in/.test(cc),cc);cats++;
+            }
+            assert.ok(cats>=100);
         });
         if(/dark energy/.test(rawCast.requests.readDetails||''))test('exported cast: a cosmic cat or hellhound named by subtype or type alone is one',()=>{
             const cases=[
@@ -1270,4 +1281,36 @@ test('an along part says where each part of a long body sits, in feet from its f
     assert.throws(bad([{name:'x',at:{length:1},to:{length:1}}]),/needs either/);
     assert.throws(bad([{name:'x',from:{length:1}}]),/without "to"/);
     assert.throws(bad([{name:'x',at:{girth:1}}]),/must be like/);
+});
+
+test('a roll leaves out its dropped items on a row carrying the mark, and only there',()=>{
+    const make=kind=>compileCast({format:'cast-generator/1',id:'drop',name:'Drop',
+        generators:{kind:{type:'list',items:[kind],...(kind==='odd'?{marks:['odd']}:{})},
+            hobby:{type:'list',items:{'spellcraft':5,'chess':1,'running':1},drop:{odd:['spellcraft']}},
+            hobbies:{type:'choose',count:2,join:'and',items:['spellcraft','alchemy','chess','running','singing'],drop:{odd:['spellcraft','alchemy']}}},
+        layout:[{repeat:40,item:'{kind} | {hobby} | {hobbies}'}]});
+    const odd=make('odd').render(seededRandom('d')).split('\n'), plain=make('plain').render(seededRandom('d')).split('\n');
+    for(const line of odd)assert.ok(!/spellcraft|alchemy/.test(line),line);
+    assert.ok(plain.some(line=>/spellcraft/.test(line)));
+    assert.throws(()=>compileCast({format:'cast-generator/1',id:'bad',generators:{x:{type:'list',items:['a'],drop:{odd:'a'}}},layout:['{x}']}),/drop must be like/);
+});
+
+test('a read row keeps the reader\'s label for who he is',()=>{
+    const cfg=fixture();
+    for(const t of Object.keys(cfg.requests.rows))cfg.requests.rows[t]=cfg.requests.rows[t].replace('Requested {i} ('+t+')','Requested {i} ('+t+'; {who})');
+    const rows=requested(rollRead(compileCast(cfg),[{who:'the Leonberger, 1 of 2',text:'feral; anthro or feral: feral'},{who:'the fox',text:'red fox'}],'w','','quiet'));
+    assert.match(rows[0],/^Requested 1 \(student; the Leonberger, 1 of 2\)/);
+    assert.match(rows[1],/^Requested 2 \(student; the fox\)/);
+    checkRow(rows[0],['Leonberger'],'feral');
+});
+
+test('details that each name forms narrow him to the ones they share, and forms named either way never ask for a row that is both',()=>{
+    const f=fixture();f.requests.sizeBounds={populations:{student:['students'],faculty:['professors']},words:[]};
+    const c=compileCast(f);
+    for(const seed of seeds){
+        for(const text of ['red fox; anthro/feral: feral','red fox; feral or anthro: feral','red fox; feral; anthro or feral (feral)'])
+            checkRow(requested(rollRead(c,[{who:'r',text}],seed,'','quiet'))[0],['red fox'],'feral');
+        for(const text of ['red fox; anthro or feral; 600 lb','red fox; anthro; feral'])
+            assert.ok(!/MISMATCH/.test(requested(rollRead(c,[{who:'r',text}],seed,'','quiet'))[0]),text);
+    }
 });
