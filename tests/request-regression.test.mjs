@@ -856,7 +856,7 @@ test('"taller than 90% of students" is measured against the tier\'s own rows, an
         // what the player gives replaces the roll: past every listed weight, the body is the one asked
         const f=bodyOf(requested(roll(c,'A feral wolf student over 500,000 lb.',seed))[0]);
         assert.equal(f.w,500000);
-        assert.equal(f.h,13,'the closest line keeps its height');
+        assert.ok([9,11,13].includes(f.h),'his height is rolled from the lines: '+f.h);
     }
     const p=c.read('Two anthro wolf students. Both are bigger than most students.');
     assert.equal(p.length,2);
@@ -1349,5 +1349,10 @@ test('a weight the player asks for that no listed weight meets is his weight, an
         assert.ok(Number(/, (\d+) ft(?: \d+ in)? wide/.exec(a.slice(a.indexOf('Body:')))[1])>=5,'the extra weight goes into his width: '+a);
         assert.equal(bodyOf(requested(roll(c,'A feral wolf student, 30,000 lb.',seed))[0]).w,30000);
         assert.equal(bodyOf(requested(roll(c,'An anthro wolf student, 8,000 lb.',seed))[0]).w,8000);
+        const r=bodyOf(requested(roll(c,'An anthro wolf student between 5,000 and 7,000 lb.',seed))[0]);
+        assert.ok(r.w>=5000&&r.w<=7000,'inside the range: '+r.w);
     }
+    // an exact weight rolls his height from the bodies near it rather than always the same one
+    const heights=new Set(Array.from({length:30},(_,i)=>bodyOf(requested(roll(c,'An anthro wolf student, 8,000 lb.','h'+i))[0]).h));
+    assert.ok(heights.size>1,[...heights].join(', '));
 });

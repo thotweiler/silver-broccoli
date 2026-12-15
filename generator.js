@@ -261,7 +261,8 @@ const HEIGHT_TEXT = new RegExp(`(?<![\\w.])${NUM_TEXT}\\s*(?:ft\\.?|foot|feet|['
 const WEIGHT_TEXT = /(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(k|thousand)?\s*(lbs?\.?|pounds?|tons?)(?![a-z])/gi;
 const MIN_BEFORE = /(?:at\s+least|at\s+(?:a\s+)?minimum(?:\s+of)?|a\s+minimum\s+of|minimum(?:\s+of)?|min\.?|no\s+(?:shorter|less|lighter|smaller)\s+than|not\s+(?:shorter|less|lighter|smaller)\s+than|(?:well\s+)?over|above|more\s+than|upwards\s+of|taller\s+than|heavier\s+than|bigger\s+than)\s*$/i;
 const MAX_BEFORE = /(?:at\s+most|at\s+(?:a\s+)?maximum(?:\s+of)?|a\s+maximum\s+of|maximum(?:\s+of)?|max\.?|no\s+(?:taller|more|heavier|bigger)\s+than|not\s+(?:taller|more|heavier|bigger)\s+than|under|below|less\s+than|shorter\s+than|lighter\s+than|smaller\s+than|up\s+to)\s*$/i;
-const RANGE_BEFORE = new RegExp(`(?:between\\s+)?${NUM_TEXT}\\s*(?:ft\\.?|foot|feet|['’]|lbs?\\.?|pounds?|k)?\\s*(?:and|to|-|–|—)\\s*$`, 'i');
+// the first number of a range can carry thousands commas: "between 5,000 and 6,000 lb"
+const RANGE_BEFORE = new RegExp(`(?:between\\s+)?(?<![\\d,.])(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(?:ft\\.?|foot|feet|['’]|lbs?\\.?|pounds?|k)?\\s*(?:and|to|-|–|—)\\s*$`, 'i');
 // "he weighs 11,700 lb": that weight, or as near as the rows come; "weighs about" allows 5% either way
 const WEIGHS_BEFORE = /\b(?:weighs?|weighing|weighed|weight(?:\s+of|\s*:|\s+is)?|tips\s+the\s+scales?\s+at)\s+(?:in\s+at\s+)?(?:(about|around|roughly|approximately|~|nearly|almost|close\s+to)\s+|exactly\s+)?$/i;
 const UNIT_TAIL = '(?:\\s+(?:tall|high|in\\s+height|heavy|in\\s+weight))?';
@@ -336,7 +337,7 @@ function findBounds(sentence, populationOf, words = []) {
         }
         else if ((m = RANGE_BEFORE.exec(before)) && (/^between\b/i.test(m[0]) || !/\band\s*$/i.test(m[0]))) {
             // "between 7 and 8 ft", "7-8 ft", "9,000 to 11,000 lb": the first number takes the second's unit
-            let first = smallNumber(m[1]);
+            let first = smallNumber(String(m[1]).replace(/,/g, ''));
             if (x.kind === 'w' && /k\s*(?:and|to|-|–|—)\s*$/i.test(m[0])) first *= 1000;
             if (first < x.value) bounds = { [lo]: first, [hi]: x.value };
             start -= m[0].length;
@@ -2012,9 +2013,32 @@ export function compileCast(cast) {
                     gens[key] = ctx => {
                         let line = String(gens[def.source](ctx));
                         let dims = readSize(line);
-                        // a ready-made line that misses the weight the player asked for is that body
-                        // at his weight: the same height, the extra or missing weight in its width
-                        const asked = dims.weight > 0 ? askedWeightOf(ctx, dims.weight) : undefined;
+                        // A ready-made line for someone whose weight the player gave: his height is rolled
+                        // like anyone's and the weight is his. An exact weight rolls the line from the bodies
+                        // near it (or, past every listed weight, from all of them) and sets it to that weight;
+                        // a range rolls the line inside it, and one that can't be is moved to its nearer end.
+                        // The difference goes into the line's width.
+                        const p = ctx.person;
+                        const b = p && boundsFor(p, ctx.lineForm, ctx.lineTier, ctx.lineSpecies);
+                        let asked;
+                        if (b && (b.wMin != null || b.wMax != null)) {
+                            const kept = p.bounds;
+                            const { wAbove, wBelow, ...pct } = kept.pct || {};
+                            const near = (lo, hi) => {
+                                p.bounds = { ...kept, wMin: lo, wMax: hi, pct };
+                                try { return String(gens[def.source](ctx)); } finally { p.bounds = kept; }
+                            };
+                            const outside = (w, lo, hi) => (lo != null && w < lo) || (hi != null && w > hi);
+                            const exact = b.wMin != null && b.wMin === b.wMax;
+                            if (exact || outside(dims.weight, b.wMin, b.wMax)) {
+                                const lo = b.wMin != null ? b.wMin * 0.85 : undefined, hi = b.wMax != null ? b.wMax * 1.15 : undefined;
+                                line = near(lo, hi);
+                                dims = readSize(line);
+                                if (outside(dims.weight, lo, hi)) { line = near(undefined, undefined); dims = readSize(line); }
+                            }
+                            const to = Math.min(b.wMax ?? Infinity, Math.max(b.wMin ?? 0, dims.weight));
+                            if (dims.weight > 0 && to !== dims.weight) asked = Math.round(to / (to >= 100000 ? 1000 : 50)) * (to >= 100000 ? 1000 : 50) || Math.round(to);
+                        }
                         if (asked !== undefined && dims.width > 0) {
                             const wide = dims.width * Math.sqrt(asked / dims.weight);
                             line = line.replace(/^[\d,]+ lb/, `${commas(asked)} lb`).replace(/(, )([^,]+?)( wide)/, `$1${feetText(wide)}$3`);
