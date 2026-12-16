@@ -29,12 +29,18 @@ if (json?.requests?.rows?.person) {
             const form = r.fields.get('Default').split(' ')[0];
             const w = lb(r.fields.get(form === 'anthro' ? 'Anthro' : 'Feral'));
             if (form === 'anthro') assert.ok(w >= 2000 && w <= 80000, 'anthro ' + w);
-            else assert.ok(w >= 60000 && w <= 3000000, 'feral ' + w);
+            else assert.ok(w >= 23000 && w <= 3000000, 'feral ' + w);
             assert.ok(r.fields.get('Occupation') && /^\d+$/.test(r.fields.get('Age')));
         }
+        // most people are Millennium University student size; about one in ten is enormous
         const ferals = all.filter(r => r.fields.get('Default').startsWith('feral'));
-        const under = ferals.filter(r => lb(r.fields.get('Feral')) < 200000).length / ferals.length;
-        assert.ok(under > 0.15 && under < 0.35, 'ferals under 200,000 lb: ' + under);
+        const anthros = all.filter(r => r.fields.get('Default').startsWith('anthro'));
+        const median = xs => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+        const aw = anthros.map(r => lb(r.fields.get('Anthro'))), fw = ferals.map(r => lb(r.fields.get('Feral')));
+        assert.ok(median(aw) > 3500 && median(aw) < 6500, 'anthro median ' + median(aw));
+        assert.ok(median(fw) > 40000 && median(fw) < 62000, 'feral median ' + median(fw));
+        const huge = (aw.filter(w => w > 12000).length + fw.filter(w => w > 80000).length) / all.length;
+        assert.ok(huge > 0.05 && huge < 0.16, 'enormous ' + huge);
         const share = ferals.length / all.length;
         assert.ok(share > 0.18 && share < 0.32, 'feral share ' + share);
     });
