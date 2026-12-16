@@ -166,3 +166,9 @@ if (process.env.CAST_FILE) {
         });
     }
 }
+
+import { READ_SYSTEM } from '../read.js';
+test('the reader takes standing from his place in the scene when the message leaves it unsaid', () => {
+    assert.match(READ_SYSTEM, /student or faculty, and his year or rank, from the message's words or, where it leaves them unsaid, from his place in the scene/);
+    assert.match(READ_SYSTEM, /his standing aside when his place in the scene settles it/);
+});
