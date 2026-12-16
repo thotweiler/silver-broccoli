@@ -196,3 +196,82 @@ export function rowsNamed(rows, text) {
         return first.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(t);
     });
 }
+
+// ---- Next to lines in the state block ----------------------------------------------------------
+// Each person's Next to line in the <state> block is his next to list from the dice. The narrator
+// writes it as on record, and it is filled in here from his card, his row, or the last full list a
+// state block recorded for him, so the list is never retyped and never shortened.
+
+const escapeRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SHORTENED = /\bas recorded\b|\bon record\b|\bunchanged\b|\bsame as\b|\bsee (?:above|card|row)\b|^\s*[[(]/i;
+
+/** The list after "next to <player>: " in a body line, or null. */
+export function nextToOf(body, player) {
+    const key = `next to ${player}: `;
+    const i = String(body || '').indexOf(key);
+    return i >= 0 ? String(body).slice(i + key.length).trim() : null;
+}
+
+/** Whether a Next to line holds a whole list, or a stand-in for one. */
+export function isWholeList(value) {
+    const v = String(value || '').trim();
+    return v.length >= 150 && !SHORTENED.test(v);
+}
+
+/** The next to list on each card in a text, by the card's name. */
+export function cardNextTos(text, player) {
+    const out = {};
+    for (const [, body] of String(text).matchAll(CARD)) {
+        const lines = cardLines(body);
+        const name = lines.find(w => norm(w.label) === 'name')?.value;
+        const list = nextToOf(lines.find(w => norm(w.label) === 'body')?.value, player);
+        if (name && list) out[name] = list;
+    }
+    return out;
+}
+
+/** Each person's Next to line in the last <state> block, by name: { name: value }. */
+export function stateNextTos(text, player) {
+    const m = [...String(text || '').matchAll(/<state>([\s\S]*?)<\/state>/gi)].pop();
+    const out = {};
+    if (!m) return out;
+    let name = null;
+    const label = new RegExp(`^\\s*-\\s*Next to ${escapeRe(player)}\\s*:\\s*(.*)$`, 'i');
+    for (const line of m[1].split('\n')) {
+        const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
+        if (h) { name = h[1].trim(); continue; }
+        const n = line.match(label);
+        if (n && name && norm(name) !== norm(player)) out[name] = n[1].trim();
+    }
+    return out;
+}
+
+/**
+ * Fills each Next to line in the last <state> block. lookup(name, value) gives the list that belongs
+ * there, or nothing to leave the line as written.
+ */
+export function fillNextTo(text, player, lookup) {
+    const all = [...String(text || '').matchAll(/<state>([\s\S]*?)<\/state>/gi)];
+    const m = all.pop();
+    const filled = [];
+    if (!m) return { text, filled };
+    let name = null;
+    const label = new RegExp(`^(\\s*-\\s*Next to ${escapeRe(player)}\\s*:\\s*)(.*)$`, 'i');
+    const lines = m[1].split('\n').map(line => {
+        const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
+        if (h) { name = h[1].trim(); return line; }
+        const n = line.match(label);
+        if (!n || !name || norm(name) === norm(player)) return line;
+        const want = lookup(name, n[2].trim());
+        if (!want || want === n[2].trim()) return line;
+        filled.push(name);
+        return n[1] + want;
+    });
+    const start = m.index + m[0].indexOf(m[1]);
+    return { text: text.slice(0, start) + lines.join('\n') + text.slice(start + m[1].length), filled };
+}
+
+/** The next to list of a row's own body (his form's, or the graduate one for a graduate standing). */
+export function rowNextTo(row, cfg, player, standing) {
+    return nextToOf(bodyOf(row, cfg || {}, standing), player);
+}

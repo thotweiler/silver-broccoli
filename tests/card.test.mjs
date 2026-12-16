@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseRows, expandCards, findRow, rowsNamed } from '../card.js';
+import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo } from '../card.js';
 import { compileCast, seededRandom } from '../generator.js';
 
 const cfg = {
@@ -100,6 +100,33 @@ test('a card with no Row line fills by its Name when lines are missing, and a fu
     assert.equal(expandCards(full, rows, {}, cfg).text, full);
     const plain = '<npc>\nName: Lore Person\nCurrent status: dean\n</npc>';
     assert.equal(expandCards(plain, rows, {}, cfg).text, plain);
+});
+
+const longList = 'James stands 2 ft 7 in shorter (standing heights from floor: eyes 7 ft 1 in, chin 6 ft 7 in, shoulders 6 ft 3 in), James has his eyes level with the other\'s navel, belly takes his upper body, balls are each about as big as his head';
+const stateText = `*x*\n<state>\nAs of: Monday\n◆ James (5 ft 0 in)\n- Condition: -\n◆ Ivo Marsh (freshman; anthro Samoyed)\n- Next to James: on record\n- Wants: a\n◆ Bram Tolle (freshman; feral rottweiler hellhound)\n- Next to James: ${longList}\n- Wants: b\n</state>`;
+
+test('next to lists are read from bodies, cards and state blocks', () => {
+    assert.equal(nextToOf('6,400 lb, 7 ft 7 in tall; next to James: James stands 2 ft 7 in shorter', 'James'), 'James stands 2 ft 7 in shorter');
+    assert.equal(nextToOf('6,400 lb', 'James'), null);
+    assert.equal(rowNextTo(rows[0], cfg, 'James'), 'James stands 2 ft 7 in shorter, belly takes his upper body');
+    const filled = expandCards('<npc>\nRow: Requested 1\nStanding: freshman\n</npc>', rows, {}, cfg).text;
+    assert.deepEqual(cardNextTos(filled, 'James'), { 'Ivo Marsh': 'James stands 2 ft 7 in shorter, belly takes his upper body' });
+    assert.deepEqual(stateNextTos(stateText, 'James'), { 'Ivo Marsh': 'on record', 'Bram Tolle': longList });
+});
+
+test('a whole list is told from a stand-in', () => {
+    assert.ok(isWholeList(longList));
+    for (const v of ['on record', '[as recorded — eyes 6 ft 9 in]', '(unchanged)', 'same as before', '', 'James stands 2 ft shorter']) assert.ok(!isWholeList(v), v);
+});
+
+test('Next to lines fill from the lookup, in the last state block only, the player\'s own section untouched', () => {
+    const twice = '<state>\n◆ Ivo Marsh (x)\n- Next to James: on record\n</state>\n' + stateText;
+    const r = fillNextTo(twice, 'James', name => name === 'Ivo Marsh' ? 'FULL LIST' : null);
+    assert.deepEqual(r.filled, ['Ivo Marsh']);
+    assert.ok(r.text.startsWith('<state>\n◆ Ivo Marsh (x)\n- Next to James: on record\n</state>'));
+    assert.ok(r.text.includes('◆ Ivo Marsh (freshman; anthro Samoyed)\n- Next to James: FULL LIST\n- Wants: a'));
+    assert.ok(r.text.includes('- Next to James: ' + longList + '\n- Wants: b'));
+    assert.equal(fillNextTo('no state here', 'James', () => 'x').text, 'no state here');
 });
 
 test('a cast without a card section changes nothing', () => {
