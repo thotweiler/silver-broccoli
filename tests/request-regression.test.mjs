@@ -159,7 +159,7 @@ test('invalid template fails compilation',()=>{const bad=fixture();bad.layout.pu
 
 // Optional real-cast audit: compile its actual configuration without rendering its
 // private narrative fields. Compare real category/form data and parser constraints.
-if(process.env.CAST_FILE){
+if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8')).requests?.rows?.student){
     const actual=JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'));
     const g=actual.generators,r=actual.requests;
     const rawSpecies=g[r.species||'species'].items;
@@ -1070,7 +1070,7 @@ test('a read request rolls one row per described person, whatever words the mess
     assert.equal(rollRead(adaptive,[],'test','A rottweiler walks in.','quiet'),'');
     assert.equal(requested(rollRead(adaptive,[{who:'newcomer',text:'rottweiler'}],'test','','quiet')).length,1);
 });
-if(process.env.CAST_FILE){
+if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8')).requests?.rows?.student){
     const actual=compileCast(JSON.parse(readFileSync(process.env.CAST_FILE,'utf8')));
     test('exported cast: a requested trait joins a rolled list and takes a single roll\'s place',()=>{
         const line='anthro husky; freshman; 25 years old; majoring in Spellcraft; temperament: grumpy and sly; favorite kinks: diaper play; interests: boxing and wrestling; dominant style: rough; flaw: stubbornness. Over 7 feet tall';

@@ -411,5 +411,5 @@ and copy the final returned tag lists without adding invented tags.
 
 ## Tests
 
-`node --test tests/request-regression.test.mjs tests/card.test.mjs` runs the regression tests.
+`node --test tests/*.test.mjs` runs the regression tests. With `CAST_FILE` set, the Millennium University audits run for a cast with student rows, and `tests/open-cast.test.mjs` runs for a cast with Person rows (the furry open-world cast).
 `CAST_FILE=/path/to/cast.json node --test tests/request-regression.test.mjs tests/card.test.mjs` also checks a cast file of your own.
