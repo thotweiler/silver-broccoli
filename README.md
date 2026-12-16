@@ -388,7 +388,23 @@ and copy the final returned tag lists without adding invented tags.
   `rowPattern` (Requested, Student and Faculty rows unless the cast gives its own) and fills
   `{{castgeometry}}` from the last state block. `version: 0` or no `geometry` turns both off.
 
+- `card` (1.23.0): fills in the narrator's character cards from the dice. The narrator writes a
+  short card, `<npc>` with a `Row:` line naming the row it is for (its label as this reply's dice
+  print it, or the name of someone whose row came in an earlier reply) and only the lines a row
+  can't give. When the reply is in, the extension rebuilds the card in the order `lines` gives:
+  each entry is `[label, template, aliases]`, where the template fills `{Field}` from the row's
+  fields and `{body}` from its body (`graduateBody.field` when the card's Standing matches
+  `graduateBody.when`, else the one of `bodies` that matches the row's Default form), a template
+  of plain text is that text, and no template means the narrator writes that line. A line the
+  narrator wrote replaces the row's line under the same label or an alias; lines under other
+  labels stay, at the end; a line whose template names a field the row doesn't have is left off.
+  A card with no `Row:` line whose `Name:` is a row's, and that lacks lines the row could give,
+  is filled the same way; a full card the narrator wrote stays as he wrote it. The rows of people
+  a reply names are kept in the chat's metadata (the last 200), which is how a card written in a
+  later reply finds a row from an earlier one. A `Row:` line that matches nothing is left as
+  written, with a warning. Swipes fill from their own dice.
+
 ## Tests
 
-`node --test tests/request-regression.test.mjs` runs the regression tests.
-`CAST_FILE=/path/to/cast.json node --test tests/request-regression.test.mjs` also checks a cast file of your own.
+`node --test tests/request-regression.test.mjs tests/card.test.mjs` runs the regression tests.
+`CAST_FILE=/path/to/cast.json node --test tests/request-regression.test.mjs tests/card.test.mjs` also checks a cast file of your own.

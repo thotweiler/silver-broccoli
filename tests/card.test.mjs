@@ -1,0 +1,141 @@
+// Cards filled in from the dice (1.23.0).
+// Optional: CAST_FILE=/path/to/cast.json node --test tests/card.test.mjs also fills cards from that cast's own rolls.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseRows, expandCards, findRow, rowsNamed } from '../card.js';
+import { compileCast, seededRandom } from '../generator.js';
+
+const cfg = {
+    lines: [
+        ['Name', '{Name}'], ['Current status', null, ['Status']], ['Sex', 'male'], ['Body', '{Default}; {body}'], ['Appearance'],
+        ['Hellhound', '{Hellhound}'], ['Cosmic cat', '{Cosmic cat}'], ['Wiping', '{Wiping}'], ['Favorite kinks', '{Favorite kinks}'],
+        ['Interests', '{Interests}'], ['Standing', '{Standing}'], ['Age', '{Age}'], ['Field', '{Field}'],
+        ['Motivation', '{Motivation (priority order)}', ['Motivation (priority order)']], ['History', null, ['History anchors']],
+        ['Flaw', '{Flaw}'], ['Dominant style', '{Dom}', ['Dom']],
+    ],
+    bodies: ['Anthro', 'Feral'],
+    graduateBody: { field: 'Graduate body', when: 'master|doctoral|graduate' },
+};
+const dice = [
+    '[DICE FOR THIS REPLY]',
+    '[REQUESTED ROWS]',
+    'Requested 1 (student; roommate 1 of 4): Name: Ivo Marsh | Default: anthro Samoyed | Anthro: 6,400 lb, 7 ft 7 in tall; next to James: James stands 2 ft 7 in shorter, belly takes his upper body | Graduate body: 26,000 lb, 7 ft 9 in tall | Wiping: doesn\'t wipe | Favorite kinks: pet play, maw play and scat (his favorites; he\'s extremely into everything) | Interests: fencing and gardening | Build: fat and athletic | Standing & Age: sophomore, age 27 | Roommate Standing & Age: freshman, age 25 | Undergrad Field: Spellcraft | Doctoral Field: Physics | Motivation (priority order): power, mischief | History anchors: environment: coastal | Flaw: procrastination | Dom: patient, predatory and rough',
+    'Student 1: Name: Bram Tolle | Default: feral rottweiler hellhound | Hellhound: [fire hellhound, born extremely powerful. Looks: ember cracks | Battle mode: flames] | Feral: 54,050 lb, 8 ft 1 in tall at the shoulder; along his length from the tip of his nose: head to 2 ft | Wiping: wipes his butt | Favorite kinks: scat, burping and farting (his favorites) | Interests: true crime | Standing: freshman | Age: 29 | Field: Public Policy | Motivation (priority order): adventure | Flaw: pettiness | Dom: coaxing',
+    'Faculty 1: Name: Oren Vale | Default: anthro lion cosmic cat | Cosmic cat: [stellar cosmic cat (Solar), lightly aligned] | Anthro: 29,000 lb, 7 ft 7 in tall | Graduate body: 40,000 lb | Wiping: wipes his butt | Favorite kinks: farting (his favorites) | Interests: astronomy | Standing: professor | Age: 51 | Field: Astronomy | Flaw: vanity | Dom: stern',
+].join('\n');
+const rows = parseRows(dice);
+const card = text => text.match(/<npc>\n([\s\S]*?)\n<\/npc>/)[1].split('\n');
+
+test('rows parse with their labels and fields, a field with " | " inside brackets kept whole', () => {
+    assert.deepEqual(rows.map(r => r.label), ['Requested 1', 'Student 1', 'Faculty 1']);
+    assert.equal(rows[0].note, 'student; roommate 1 of 4');
+    assert.equal(rows[0].fields.get('Motivation (priority order)'), 'power, mischief');
+    assert.match(rows[1].fields.get('Hellhound'), /^\[fire hellhound.*\]$/);
+    assert.equal(rows[1].fields.get('Feral').split('; along')[0], '54,050 lb, 8 ft 1 in tall at the shoulder');
+});
+
+test('a short card fills in every rolled line, in order, the narrator\'s lines in their places', () => {
+    const reply = '*He waves.*\n\n<npc>\nRow: Requested 1\nCurrent status: roommate\nStanding: freshman\nAge: 25\nField: Spellcraft\nAppearance: a big white Samoyed\nHistory: grew up on a coast.\n</npc>\n\n<state>\nAs of: now\n</state>';
+    const { text, filled, missing } = expandCards(reply, rows, {}, cfg);
+    assert.deepEqual(filled, ['Ivo Marsh']);
+    assert.deepEqual(missing, []);
+    assert.ok(text.startsWith('*He waves.*\n\n<npc>\n'));
+    assert.ok(text.endsWith('</npc>\n\n<state>\nAs of: now\n</state>'));
+    assert.deepEqual(card(text), [
+        'Name: Ivo Marsh', 'Current status: roommate', 'Sex: male',
+        'Body: anthro Samoyed; 6,400 lb, 7 ft 7 in tall; next to James: James stands 2 ft 7 in shorter, belly takes his upper body',
+        'Appearance: a big white Samoyed', 'Wiping: doesn\'t wipe',
+        'Favorite kinks: pet play, maw play and scat (his favorites; he\'s extremely into everything)', 'Interests: fencing and gardening',
+        'Standing: freshman', 'Age: 25', 'Field: Spellcraft', 'Motivation: power, mischief', 'History: grew up on a coast.',
+        'Flaw: procrastination', 'Dominant style: patient, predatory and rough',
+    ]);
+});
+
+test('a graduate standing takes the graduate body; a roommate standing keeps his own', () => {
+    const grad = expandCards('<npc>\nRow: Requested 1\nStanding: 2nd-year doctoral student\nAge: 30\nField: Physics\n</npc>', rows, {}, cfg).text;
+    assert.ok(card(grad).includes('Body: anthro Samoyed; 26,000 lb, 7 ft 9 in tall'));
+    const faculty = expandCards('<npc>\nRow: Faculty 1\n</npc>', rows, {}, cfg).text;
+    assert.ok(card(faculty).includes('Body: anthro lion cosmic cat; 29,000 lb, 7 ft 7 in tall'));
+});
+
+test('a feral hellhound gets his Feral body and his Hellhound field whole', () => {
+    const t = card(expandCards('<npc>\n**Row:** student 1\nCurrent status: stranger\n</npc>', rows, {}, cfg).text);
+    assert.ok(t.includes('Body: feral rottweiler hellhound; 54,050 lb, 8 ft 1 in tall at the shoulder; along his length from the tip of his nose: head to 2 ft'));
+    assert.ok(t.includes('Hellhound: [fire hellhound, born extremely powerful. Looks: ember cracks | Battle mode: flames]'));
+    assert.equal(t.findIndex(l => l.startsWith('Hellhound:')), t.findIndex(l => l.startsWith('Body:')) + 1);
+    assert.ok(t.includes('Standing: freshman') && t.includes('Age: 29') && t.includes('Field: Public Policy'));
+});
+
+test('the narrator\'s line replaces the row\'s, aliases included; unknown lines stay at the end', () => {
+    const t = card(expandCards('<npc>\nRow: Requested 1 (student; roommate 1 of 4)\nInterests: fencing, gardening and boxing\nDom: rough\nNickname: Ivy\nHistory: a long\nlife on two lines.\n</npc>', rows, {}, cfg).text);
+    assert.ok(t.includes('Interests: fencing, gardening and boxing'));
+    assert.ok(t.includes('Dominant style: rough'));
+    assert.ok(t.includes('History: a long life on two lines.'));
+    assert.equal(t[t.length - 1], 'Nickname: Ivy');
+    assert.ok(!t.some(l => l.startsWith('Row:')));
+});
+
+test('a row is found by label, by name, by first name, by a label with words after it, or kept from an earlier reply', () => {
+    assert.equal(findRow('Requested 1', rows).fields.get('Name'), 'Ivo Marsh');
+    assert.equal(findRow('bram tolle', rows).label, 'Student 1');
+    assert.equal(findRow('Oren', rows).label, 'Faculty 1');
+    assert.equal(findRow('Requested 1 - Ivo Marsh', rows).label, 'Requested 1');
+    const kept = { 'Kai Brenn': 'Student 3: Name: Kai Brenn | Default: anthro wolf | Anthro: 3,000 lb | Flaw: pride' };
+    const t = card(expandCards('<npc>\nRow: Kai Brenn\nCurrent status: back again\n</npc>', [], kept, cfg).text);
+    assert.deepEqual(t, ['Name: Kai Brenn', 'Current status: back again', 'Sex: male', 'Body: anthro wolf; 3,000 lb', 'Flaw: pride']);
+});
+
+test('a Row line that matches nothing stays as written and is reported', () => {
+    const reply = '<npc>\nRow: Student 9\nCurrent status: x\n</npc>';
+    const r = expandCards(reply, rows, {}, cfg);
+    assert.equal(r.text, reply);
+    assert.deepEqual(r.missing, ['Student 9']);
+});
+
+test('a card with no Row line fills by its Name when lines are missing, and a full card stays as written', () => {
+    const short = card(expandCards('<npc>\nName: Bram Tolle\nCurrent status: stranger\n</npc>', rows, {}, cfg).text);
+    assert.ok(short.includes('Wiping: wipes his butt'));
+    const full = '<npc>\nName: Oren Vale\nCurrent status: professor\nSex: male\nBody: anthro lion cosmic cat; 29,000 lb, 7 ft 7 in tall\nCosmic cat: [stellar]\nWiping: wipes his butt\nFavorite kinks: farting\nInterests: astronomy\nStanding: professor\nAge: 51\nField: Astronomy\nFlaw: vanity\nDominant style: stern\n</npc>';
+    assert.equal(expandCards(full, rows, {}, cfg).text, full);
+    const plain = '<npc>\nName: Lore Person\nCurrent status: dean\n</npc>';
+    assert.equal(expandCards(plain, rows, {}, cfg).text, plain);
+});
+
+test('a cast without a card section changes nothing', () => {
+    const reply = '<npc>\nRow: Requested 1\n</npc>';
+    assert.equal(expandCards(reply, rows, {}, undefined).text, reply);
+});
+
+test('the rows a reply names are the ones kept', () => {
+    assert.deepEqual(rowsNamed(rows, 'Ivo Marsh grins; Oren nods.').map(r => r.label), ['Requested 1', 'Faculty 1']);
+    assert.deepEqual(rowsNamed(rows, 'Nobody named. Ivory tower.').map(r => r.label), []);
+});
+
+if (process.env.CAST_FILE) {
+    const json = JSON.parse(readFileSync(process.env.CAST_FILE, 'utf8'));
+    if (json.card) {
+        const compiled = compileCast(json);
+        test('cast: every row of 40 rolls fills a short card with every rolled line', () => {
+            for (let i = 0; i < 40; i++) {
+                const text = compiled.render(seededRandom('card-' + i), { player: 'James' }, { message: '', encounterPool: 'full' });
+                const got = parseRows(text);
+                assert.ok(got.length >= 7, 'rows in roll ' + i);
+                for (const r of got) {
+                    const c = card(expandCards(`<npc>\nRow: ${r.label}\nCurrent status: s\nStanding: freshman\nAge: 22\nField: f\nAppearance: a\nHistory: h\n</npc>`, got, {}, json.card).text);
+                    assert.equal(c[0], 'Name: ' + r.fields.get('Name'));
+                    const body = c.find(l => l.startsWith('Body: '));
+                    assert.ok(body && body.length > 200, 'body for ' + r.label);
+                    assert.ok(body.startsWith('Body: ' + r.fields.get('Default') + '; '));
+                    for (const k of ['Wiping', 'Favorite kinks', 'Interests', 'Speech', 'Body manner', 'Flaw']) {
+                        assert.ok(c.includes(k + ': ' + r.fields.get(k)), k + ' for ' + r.label);
+                    }
+                    assert.ok(c.includes('Dominant style: ' + r.fields.get('Dom')));
+                    for (const f of ['Hellhound', 'Cosmic cat']) {
+                        if (r.fields.has(f)) assert.ok(c.includes(f + ': ' + r.fields.get(f)), f + ' whole');
+                    }
+                }
+            }
+        });
+    }
+}
