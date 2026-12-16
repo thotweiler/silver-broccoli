@@ -408,6 +408,12 @@ and copy the final returned tag lists without adding invented tags.
   stand-in (`on record`, `[as recorded …]`, `unchanged` and the like) or too short to be a list,
   the last whole list an earlier state block recorded for him. Whole lists are kept in the chat's
   metadata too, so the narrator can write `on record` and never retype a list.
+  Someone with no row (1.25.0), such as a character card's own character, gets the list for the
+  size in his state heading: his form (`anthro` or `feral`), weight and height are rolled through
+  the cast's requests as an exact body, and that body's list goes on his line, the same list for
+  the same size every time. The cock clause is left out, since his card says what he has. A size
+  the cast can't make exactly (an anthro outside its heights, a feral more than 3 in off his
+  heading) leaves the line to the rules above.
 
 ## Tests
 

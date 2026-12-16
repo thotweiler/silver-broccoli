@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo } from '../card.js';
+import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo, headingSize, sizeNextTo } from '../card.js';
 import { compileCast, seededRandom } from '../generator.js';
 
 const cfg = {
@@ -129,6 +129,18 @@ test('Next to lines fill from the lookup, in the last state block only, the play
     assert.equal(fillNextTo('no state here', 'James', () => 'x').text, 'no state here');
 });
 
+test('the lookup gets each person\'s heading, and a heading gives its form, weight and height', () => {
+    const seen = [];
+    fillNextTo(stateText, 'James', (name, value, heading) => { seen.push([name, heading]); return null; });
+    assert.deepEqual(seen, [['Ivo Marsh', '◆ Ivo Marsh (freshman; anthro Samoyed)'], ['Bram Tolle', '◆ Bram Tolle (freshman; feral rottweiler hellhound)']]);
+    assert.deepEqual(headingSize('◆ Bryce Humphrey (bar proprietor; anthro samoyed; 9,000 lb, 6 ft 6 in tall, about 8 ft 5 in wide)'), { form: 'anthro', lb: 9000, inches: 78 });
+    assert.deepEqual(headingSize('◆ Ash (feral lion; 350,000 lb, 15 ft tall at the shoulder)'), { form: 'feral', lb: 350000, inches: 180 });
+    assert.deepEqual(headingSize('◆ Kai (feral fox; 120000lb)'), { form: 'feral', lb: 120000, inches: null });
+    assert.equal(headingSize('◆ Bo (samoyed; 9,000 lb, 6 ft 6 in tall)'), null);
+    assert.equal(headingSize('◆ Bo (anthro samoyed; 6 ft 6 in tall)'), null);
+    assert.equal(sizeNextTo({ takesRequests: false, render: () => '' }, '◆ B (anthro x; 9,000 lb, 6 ft 6 in tall)', 'B', 'James'), null);
+});
+
 test('a cast without a card section changes nothing', () => {
     const reply = '<npc>\nRow: Requested 1\n</npc>';
     assert.equal(expandCards(reply, rows, {}, undefined).text, reply);
@@ -163,6 +175,28 @@ if (process.env.CAST_FILE) {
                     }
                 }
             }
+        });
+    }
+}
+
+if (process.env.CAST_FILE) {
+    const json = JSON.parse(readFileSync(process.env.CAST_FILE, 'utf8'));
+    const compiled = compileCast(json);
+    if (compiled.takesRequests) {
+        test('cast: someone with no row gets the next to list of his heading\'s size, the same each time and without a cock clause', () => {
+            const h = '◆ Bryce Humphrey (bar proprietor; anthro samoyed; 9,000 lb, 6 ft 6 in tall, about 8 ft 5 in wide)';
+            const list = sizeNextTo(compiled, h, 'Bryce Humphrey', 'James');
+            assert.ok(list && isWholeList(list), 'whole list');
+            assert.ok(list.startsWith('James stands 1 ft 6 in shorter'), list.slice(0, 60));
+            assert.ok(!/\bcock\b/.test(list));
+            assert.equal(sizeNextTo(compiled, h, 'Bryce Humphrey', 'James'), list);
+            const text = `*x*\n<state>\n◆ James (5 ft 0 in)\n${h}\n- Next to James: James's 4 ft 8 in eyes level with his lower belly, belly takes his upper body, balls each as big as his head, thighs close around his head, more words to make this a whole list here\n</state>`;
+            const r = fillNextTo(text, 'James', (name, value, heading) => sizeNextTo(compiled, heading, name, 'James'));
+            assert.deepEqual(r.filled, ['Bryce Humphrey']);
+            assert.ok(r.text.includes('- Next to James: ' + list + '\n</state>'));
+            assert.equal(sizeNextTo(compiled, '◆ Rex (anthro wolf; 3,000 lb, 2 ft tall)', 'Rex', 'James'), null, 'no body that short');
+            const feral = sizeNextTo(compiled, '◆ Ash (feral lion; 350,000 lb)', 'Ash', 'James');
+            assert.ok(feral && /shorter than his shoulders/.test(feral), 'feral list');
         });
     }
 }

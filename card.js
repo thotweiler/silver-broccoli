@@ -4,6 +4,8 @@
 // the reply is finished, every other line is filled in from that row, word for word, in the order the
 // cast's card section lists, so the narrator never copies a row and its reasoning has nothing to draft.
 
+import { seededRandom } from './generator.js';
+
 const ROW_LINE = /^([A-Z][A-Za-z' -]*? \d+)(?: \(([^)\n]*)\))?: (Name: .*)$/;
 const FIELD_START = /^[A-Z][^|:\n]{0,60}: /;
 const CARD = /<npc>([\s\S]*?)<\/npc>/gi;
@@ -247,22 +249,22 @@ export function stateNextTos(text, player) {
 }
 
 /**
- * Fills each Next to line in the last <state> block. lookup(name, value) gives the list that belongs
- * there, or nothing to leave the line as written.
+ * Fills each Next to line in the last <state> block. lookup(name, value, heading) gives the list that
+ * belongs there, or nothing to leave the line as written; heading is the person's ◆ line.
  */
 export function fillNextTo(text, player, lookup) {
     const all = [...String(text || '').matchAll(/<state>([\s\S]*?)<\/state>/gi)];
     const m = all.pop();
     const filled = [];
     if (!m) return { text, filled };
-    let name = null;
+    let name = null, heading = '';
     const label = new RegExp(`^(\\s*-\\s*Next to ${escapeRe(player)}\\s*:\\s*)(.*)$`, 'i');
     const lines = m[1].split('\n').map(line => {
         const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
-        if (h) { name = h[1].trim(); return line; }
+        if (h) { name = h[1].trim(); heading = line; return line; }
         const n = line.match(label);
         if (!n || !name || norm(name) === norm(player)) return line;
-        const want = lookup(name, n[2].trim());
+        const want = lookup(name, n[2].trim(), heading);
         if (!want || want === n[2].trim()) return line;
         filled.push(name);
         return n[1] + want;
@@ -274,4 +276,49 @@ export function fillNextTo(text, player, lookup) {
 /** The next to list of a row's own body (his form's, or the graduate one for a graduate standing). */
 export function rowNextTo(row, cfg, player, standing) {
     return nextToOf(bodyOf(row, cfg || {}, standing), player);
+}
+
+// ---- Next to lists for people with no row ------------------------------------------------------
+// Someone the dice never rolled (a character card's own character) has his size only in his state
+// heading. His next to list is worked out from that size by the cast's own bodies, exactly as a row's
+// would be, so the narrator never has to work one out by hand. The cock clause is left out: his card
+// says what he has.
+
+/** The form, weight and height in a state heading: { form, lb, inches }, or null without a form and weight. */
+export function headingSize(heading) {
+    const h = String(heading || '');
+    const form = h.match(/\b(anthro|feral)\b/i)?.[1].toLowerCase();
+    const lb = h.match(/(\d{1,3}(?:,\d{3})+|\d+)\s*lb\b/)?.[1];
+    if (!form || !lb) return null;
+    const ht = h.match(/(\d+)\s*ft(?:\s*(\d+)\s*in)?\s*tall/);
+    return { form, lb: +lb.replace(/,/g, ''), inches: ht ? +ht[1] * 12 + +(ht[2] || 0) : null };
+}
+
+/**
+ * The next to list for the size in a state heading, from a cast that takes requests, or null when the
+ * cast can't make a body of exactly that size (an anthro's weight and height, a feral's weight and,
+ * if the heading gives one, his height within 3 in).
+ */
+export function sizeNextTo(compiled, heading, name, player) {
+    const size = headingSize(heading);
+    if (!size || !compiled?.takesRequests || typeof compiled.render !== 'function') return null;
+    if (size.form === 'anthro' && size.inches == null) return null;
+    const lb = size.lb.toLocaleString('en-US');
+    const ftin = i => `${Math.floor(i / 12)} ft${i % 12 ? ` ${i % 12} in` : ''}`;
+    const text = size.form === 'anthro' ? `anthro; ${ftin(size.inches)} tall; ${lb} lb` : `feral; ${lb} lb`;
+    let out;
+    try {
+        out = compiled.render(seededRandom(`${name}|${size.lb}|${size.inches}`), { player },
+            { message: `${name}: ${text}`, encounterPool: 'full', requested: [{ who: name, text }] });
+    } catch {
+        return null;
+    }
+    const line = String(out || '').split('\n').find(l => /^Requested 1\b/.test(l));
+    const row = line && !/MISMATCH/.test(line) ? parseRows(line)[0] : null;
+    const body = row?.fields.get(size.form === 'anthro' ? 'Anthro' : 'Feral');
+    const got = body && headingSize(`${size.form} ${body.split(';')[0]}`);
+    if (!got || got.lb !== size.lb) return null;
+    if (size.inches != null && (got.inches == null || Math.abs(got.inches - size.inches) > (size.form === 'anthro' ? 0 : 3))) return null;
+    const list = nextToOf(body, player);
+    return list ? list.replace(/[,;]\s*cock [^,;]*/g, '') : null;
 }

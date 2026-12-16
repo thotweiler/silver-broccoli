@@ -4,7 +4,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom } from './generator.js';
 import { readSystem, parseRead, readPrompt } from './read.js';
-import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList } from './card.js';
+import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo } from './card.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -337,7 +337,8 @@ async function cardsReceived(id, type) {
         }
         const names = Object.keys(kept);
         for (const n of names.slice(0, Math.max(0, names.length - KEPT_ROWS))) delete kept[n];
-        // Next to lines in the state block: from his card, his row, or the last whole list on record.
+        // Next to lines in the state block: from his card or his row; for someone with no row, from the
+        // size in his state heading; otherwise the last whole list on record.
         const player = c.name1 || 'the player';
         const lists = keptLists();
         for (const [name, list] of Object.entries(cardNextTos(text, player))) {
@@ -345,12 +346,18 @@ async function cardsReceived(id, type) {
             lists[name] = list;
         }
         const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
-        const lookup = (name, value) => {
+        const lookup = (name, value, heading) => {
             const listed = Object.keys(lists).find(n => same(n, name));
-            if (listed) return lists[listed];
             const keptName = Object.keys(kept).find(n => same(n, name));
-            const fromRow = keptName && rowNextTo(rowFromLine(kept[keptName]), cfg, player);
-            if (fromRow) return fromRow;
+            if (keptName) {
+                if (listed) return lists[listed];
+                const fromRow = rowNextTo(rowFromLine(kept[keptName]), cfg, player);
+                if (fromRow) return fromRow;
+            } else {
+                const fromSize = sizeNextTo(cast.compiled, heading, name, player);
+                if (fromSize) return fromSize;
+                if (listed) return lists[listed];
+            }
             if (isWholeList(value)) return null;
             for (let i = id - 1, seen = 0; i >= 0 && seen < 200; i--) {
                 const m = c.chat[i];
