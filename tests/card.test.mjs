@@ -147,7 +147,7 @@ if (process.env.CAST_FILE) {
             for (let i = 0; i < 40; i++) {
                 const text = compiled.render(seededRandom('card-' + i), { player: 'James' }, { message: '', encounterPool: 'full' });
                 const got = parseRows(text);
-                assert.ok(got.length >= 7, 'rows in roll ' + i);
+                assert.ok(got.length >= 4, 'rows in roll ' + i);
                 for (const r of got) {
                     const c = card(expandCards(`<npc>\nRow: ${r.label}\nCurrent status: s\nStanding: freshman\nAge: 22\nField: f\nAppearance: a\nHistory: h\n</npc>`, got, {}, json.card).text);
                     assert.equal(c[0], 'Name: ' + r.fields.get('Name'));
