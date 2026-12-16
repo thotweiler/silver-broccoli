@@ -4,7 +4,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom } from './generator.js';
 import { readSystem, parseRead, readPrompt } from './read.js';
-import { parseRows, expandCards, rowsNamed } from './card.js';
+import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList } from './card.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -307,6 +307,14 @@ function keptRows() {
     return meta[MODULE].rows;
 }
 
+function keptLists() {
+    const meta = ctx().chatMetadata;
+    if (!meta || typeof meta !== 'object') return {};
+    meta[MODULE] ??= {};
+    meta[MODULE].lists ??= {};
+    return meta[MODULE].lists;
+}
+
 async function cardsReceived(id, type) {
     try {
         if (type === 'impersonate' || type === 'first_message' || type === 'command') return;
@@ -321,7 +329,7 @@ async function cardsReceived(id, type) {
         const rows = sent && sent.event > generationEvent ? parseRows(sent.text) : [];
         const kept = keptRows();
         const before = String(msg.mes || '');
-        const { text, filled, missing } = expandCards(before, rows, kept, cfg);
+        let { text, filled, missing } = expandCards(before, rows, kept, cfg);
         for (const r of rowsNamed(rows, text)) {
             const name = r.fields.get('Name');
             delete kept[name];
@@ -329,6 +337,37 @@ async function cardsReceived(id, type) {
         }
         const names = Object.keys(kept);
         for (const n of names.slice(0, Math.max(0, names.length - KEPT_ROWS))) delete kept[n];
+        // Next to lines in the state block: from his card, his row, or the last whole list on record.
+        const player = c.name1 || 'the player';
+        const lists = keptLists();
+        for (const [name, list] of Object.entries(cardNextTos(text, player))) {
+            delete lists[name];
+            lists[name] = list;
+        }
+        const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
+        const lookup = (name, value) => {
+            const listed = Object.keys(lists).find(n => same(n, name));
+            if (listed) return lists[listed];
+            const keptName = Object.keys(kept).find(n => same(n, name));
+            const fromRow = keptName && rowNextTo(rowFromLine(kept[keptName]), cfg, player);
+            if (fromRow) return fromRow;
+            if (isWholeList(value)) return null;
+            for (let i = id - 1, seen = 0; i >= 0 && seen < 200; i--) {
+                const m = c.chat[i];
+                if (!m || m.is_user || m.is_system) continue;
+                seen++;
+                const found = Object.entries(stateNextTos(m.mes, player)).find(([n]) => same(n, name));
+                if (found && isWholeList(found[1])) return found[1];
+            }
+            return null;
+        };
+        const nextTo = fillNextTo(text, player, lookup);
+        text = nextTo.text;
+        for (const [name, list] of Object.entries(stateNextTos(text, player))) {
+            if (isWholeList(list) && !Object.keys(lists).some(n => same(n, name))) lists[name] = list;
+        }
+        const listNames = Object.keys(lists);
+        for (const n of listNames.slice(0, Math.max(0, listNames.length - KEPT_ROWS))) delete lists[n];
         if (text !== before) {
             msg.mes = text;
             if (Array.isArray(msg.swipes) && Number.isInteger(msg.swipe_id) && msg.swipe_id < msg.swipes.length) msg.swipes[msg.swipe_id] = text;
@@ -339,6 +378,7 @@ async function cardsReceived(id, type) {
             toastr.warning(`A card in this reply names the row "${ref}", which isn't in this reply's dice or a row kept from an earlier one, so it was left as the narrator wrote it.`, 'Cast Generator');
         }
         if (filled.length) console.debug('[Cast Generator] filled in cards for', filled.join(', '));
+        if (nextTo.filled.length) console.debug('[Cast Generator] carried Next to lists for', nextTo.filled.join(', '));
     } catch (e) {
         console.error('[Cast Generator] filling in cards failed', e);
     }
