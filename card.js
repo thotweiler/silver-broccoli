@@ -1,0 +1,198 @@
+// Cards filled in from the dice.
+// The narrator writes a short card: a Row line naming the dice row it is for, and only the lines a
+// row can't give (status, standing, look, history, and anything the player or story changed). Once
+// the reply is finished, every other line is filled in from that row, word for word, in the order the
+// cast's card section lists, so the narrator never copies a row and its reasoning has nothing to draft.
+
+const ROW_LINE = /^([A-Z][A-Za-z' -]*? \d+)(?: \(([^)\n]*)\))?: (Name: .*)$/;
+const FIELD_START = /^[A-Z][^|:\n]{0,60}: /;
+const CARD = /<npc>([\s\S]*?)<\/npc>/gi;
+const LABEL_LINE = /^[ \t]*[*_]{0,2}([A-Z][A-Za-z' &()-]{0,40}?)[*_]{0,2}:[*_]{0,2}[ \t]*(.*)$/;
+
+const norm = s => String(s ?? '').toLowerCase().replace(/[\s_]+/g, ' ').trim();
+
+/** A row's fields, split at each " | " that starts a new field outside any [bracketed payload]. */
+function splitFields(text) {
+    const parts = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '[') depth++;
+        else if (ch === ']') depth = Math.max(0, depth - 1);
+        else if (depth === 0 && ch === ' ' && text.startsWith(' | ', i) && FIELD_START.test(text.slice(i + 3, i + 70))) {
+            parts.push(text.slice(start, i));
+            start = i + 3;
+            i += 2;
+        }
+    }
+    parts.push(text.slice(start));
+    return parts;
+}
+
+/** Every row in a dice block: { label, note, line, fields: Map(field -> value) }. */
+export function parseRows(text) {
+    const rows = [];
+    for (const raw of String(text || '').split('\n')) {
+        const line = raw.trim();
+        const m = line.match(ROW_LINE);
+        if (!m) continue;
+        const fields = new Map();
+        for (const part of splitFields(m[3])) {
+            const i = part.indexOf(': ');
+            if (i > 0) fields.set(part.slice(0, i).trim(), part.slice(i + 2).trim());
+        }
+        rows.push({ label: m[1], note: m[2] || '', line, fields });
+    }
+    return rows;
+}
+
+/** A row rebuilt from a stored line. */
+export function rowFromLine(line) {
+    return parseRows(line)[0] || null;
+}
+
+/** The lines inside one card, in order, continuation lines joined to the line above. */
+function cardLines(body) {
+    const out = [];
+    for (const raw of String(body).split('\n')) {
+        if (!raw.trim()) continue;
+        const m = raw.match(LABEL_LINE);
+        if (m) out.push({ label: m[1].trim(), value: m[2].trim() });
+        else if (out.length) out[out.length - 1].value = (out[out.length - 1].value + ' ' + raw.trim()).trim();
+        else out.push({ label: '', value: raw.trim() });
+    }
+    return out;
+}
+
+const fullName = row => row?.fields.get('Name') || '';
+
+/**
+ * Finds the row a card means: by label among this reply's rows, then by name among this reply's rows,
+ * then by name among rows kept from earlier replies (name -> line).
+ */
+export function findRow(ref, rows, kept = {}) {
+    const key = norm(String(ref).replace(/\([^)]*\)/g, '').replace(/[:."'“”]+/g, ' '));
+    if (!key) return null;
+    const lead = key.match(/^([a-z][a-z' -]*? \d+)\b/)?.[1];
+    const byLabel = rows.find(r => norm(r.label) === key) || (lead && rows.find(r => norm(r.label) === lead));
+    if (byLabel) return byLabel;
+    const byName = rows.find(r => norm(fullName(r)) === key);
+    if (byName) return byName;
+    const keptNames = Object.keys(kept || {});
+    const exact = keptNames.find(n => norm(n) === key);
+    if (exact) return rowFromLine(kept[exact]);
+    const first = [...rows.map(fullName), ...keptNames].filter(n => norm(n.split(/\s+/)[0]) === key);
+    const unique = [...new Set(first.map(norm))];
+    if (unique.length === 1) {
+        const r = rows.find(x => norm(fullName(x)) === unique[0]);
+        if (r) return r;
+        const k = keptNames.find(n => norm(n) === unique[0]);
+        return k ? rowFromLine(kept[k]) : null;
+    }
+    return null;
+}
+
+/** The body line a card takes from its row: the graduate body for a graduate standing, else his form's. */
+function bodyOf(row, cfg, standing) {
+    const grad = cfg.graduateBody;
+    if (grad?.field && row.fields.has(grad.field) && standing && new RegExp(grad.when || 'master|doctoral|graduate', 'i').test(standing)) {
+        return row.fields.get(grad.field);
+    }
+    const bodies = cfg.bodies || ['Anthro', 'Feral'];
+    const form = norm(String(row.fields.get('Default') || '').split(/\s+/)[0]);
+    const own = bodies.find(b => norm(b) === form && row.fields.has(b));
+    const any = own || bodies.find(b => row.fields.has(b));
+    return any ? row.fields.get(any) : undefined;
+}
+
+function fill(template, row, extra) {
+    let missing = false;
+    const out = String(template).replace(/\{([^{}]+)\}/g, (_, k) => {
+        const v = k in extra ? extra[k] : row.fields.get(k);
+        if (v === undefined || v === null || v === '') missing = true;
+        return v ?? '';
+    });
+    return missing ? undefined : out;
+}
+
+/**
+ * Rebuilds one card from its row and the narrator's own lines. The narrator's line for a label takes
+ * the place of the row's; lines the narrator wrote under labels the card doesn't list stay, at the end.
+ */
+export function buildCard(row, written, cfg) {
+    const lines = cfg.lines || [];
+    const aliasOf = new Map();
+    for (const [label, , aliases] of lines) {
+        aliasOf.set(norm(label), label);
+        for (const a of aliases || []) aliasOf.set(norm(a), label);
+    }
+    const mine = new Map();
+    const extras = [];
+    for (const w of written) {
+        const n = norm(w.label);
+        if (n === 'row' || !w.label) continue;
+        const label = aliasOf.get(n);
+        if (label) mine.set(label, w.value);
+        else extras.push(w);
+    }
+    const standing = mine.get('Standing') ?? row.fields.get('Standing') ?? row.fields.get('Standing & Age');
+    const extra = { body: bodyOf(row, cfg, standing) };
+    const out = [];
+    for (const [label, template] of lines) {
+        if (mine.has(label)) { out.push(`${label}: ${mine.get(label)}`); continue; }
+        if (template === undefined || template === null) continue;
+        const v = fill(template, row, extra);
+        if (v !== undefined) out.push(`${label}: ${v}`);
+    }
+    for (const w of extras) out.push(`${w.label}: ${w.value}`);
+    return out.join('\n');
+}
+
+/**
+ * Fills in every short card in a reply. A card is filled when it has a Row line, or when its Name is a
+ * row's and it is missing lines the row has. Returns the new text, the cards filled and the Row lines
+ * that matched no row.
+ */
+export function expandCards(text, rows, kept, cfg) {
+    const filled = [];
+    const missing = [];
+    if (!cfg?.lines?.length) return { text, filled, missing };
+    const out = String(text).replace(CARD, (whole, body) => {
+        const written = cardLines(body);
+        const ref = written.find(w => norm(w.label) === 'row')?.value;
+        const name = written.find(w => norm(w.label) === 'name')?.value;
+        let row = ref ? findRow(ref, rows, kept) : null;
+        if (!row && ref && name) row = findRow(name, rows, kept);
+        if (!row && !ref && name) {
+            row = findRow(name, rows, kept);
+            // a card with every line its row could give stays as the narrator wrote it
+            if (row) {
+                const has = new Set(written.map(w => norm(w.label)));
+                const standing = written.find(w => norm(w.label) === 'standing')?.value ?? row.fields.get('Standing');
+                const extra = { body: bodyOf(row, cfg, standing) };
+                const lacks = cfg.lines.some(([label, template, aliases]) => template != null && fill(template, row, extra) !== undefined
+                    && ![label, ...(aliases || [])].some(l => has.has(norm(l))));
+                if (!lacks) row = null;
+            }
+        }
+        if (!row) {
+            if (ref) missing.push(ref);
+            return whole;
+        }
+        filled.push(fullName(row) || row.label);
+        return `<npc>\n${buildCard(row, written, cfg)}\n</npc>`;
+    });
+    return { text: out, filled, missing };
+}
+
+/** The rows of this reply whose people the reply names, to keep for cards written in a later reply. */
+export function rowsNamed(rows, text) {
+    const t = String(text || '');
+    return rows.filter(r => {
+        const name = fullName(r);
+        if (!name) return false;
+        if (t.includes(name)) return true;
+        const first = name.split(/\s+/)[0];
+        return first.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(t);
+    });
+}

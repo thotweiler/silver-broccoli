@@ -4,6 +4,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom } from './generator.js';
 import { readSystem, parseRead, readPrompt } from './read.js';
+import { parseRows, expandCards, rowsNamed } from './card.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -24,8 +25,13 @@ const lastAttempt = new Map();
 const promptStatus = new Map();
 let promptEventCount = 0;
 let generationType;
+// The prompt event a generation started after, so a finished reply is matched with its own dice.
+let generationEvent = 0;
 function generationStarted(type, params, dryRun) {
-    if (!dryRun) generationType = type;
+    if (!dryRun) {
+        generationType = type;
+        generationEvent = promptEventCount;
+    }
     applyLock();
     registerAll();
 }
@@ -286,6 +292,56 @@ function rollReport(id) {
         lines.push('\nLatest macro intentionally produced no dice (quiet mode); not yet confirmed by a prompt event.');
     } else if (!confirmed) lines.push('\nNo nonempty roll has been matched to an assembled prompt this session.');
     return lines.join('\n');
+}
+
+// ---- Cards filled in from the dice -----------------------------------------------------------
+// A cast with a card section has the narrator write short cards: a Row line and the lines only he
+// can write. Once the reply is in, every other line comes from that row, word for word. Rows of people
+// the reply names are kept with the chat, so a card written for them in a later reply fills in too.
+const KEPT_ROWS = 200;
+function keptRows() {
+    const meta = ctx().chatMetadata;
+    if (!meta || typeof meta !== 'object') return {};
+    meta[MODULE] ??= {};
+    meta[MODULE].rows ??= {};
+    return meta[MODULE].rows;
+}
+
+async function cardsReceived(id, type) {
+    try {
+        if (type === 'impersonate' || type === 'first_message' || type === 'command') return;
+        const c = ctx();
+        const s = settings();
+        const cast = casts.get(s.activeId);
+        const cfg = cast?.json.card;
+        if (!cfg || !s.enabled || s.disabled.includes(s.activeId)) return;
+        const msg = c.chat?.[id];
+        if (!msg || msg.is_user || msg.is_system) return;
+        const sent = lastSent.get(s.activeId);
+        const rows = sent && sent.event > generationEvent ? parseRows(sent.text) : [];
+        const kept = keptRows();
+        const before = String(msg.mes || '');
+        const { text, filled, missing } = expandCards(before, rows, kept, cfg);
+        for (const r of rowsNamed(rows, text)) {
+            const name = r.fields.get('Name');
+            delete kept[name];
+            kept[name] = r.line;
+        }
+        const names = Object.keys(kept);
+        for (const n of names.slice(0, Math.max(0, names.length - KEPT_ROWS))) delete kept[n];
+        if (text !== before) {
+            msg.mes = text;
+            if (Array.isArray(msg.swipes) && Number.isInteger(msg.swipe_id) && msg.swipe_id < msg.swipes.length) msg.swipes[msg.swipe_id] = text;
+            if (document.querySelector(`.mes[mesid="${id}"]`)) c.updateMessageBlock?.(id, msg);
+        }
+        if (text !== before || rows.length) await c.saveChat?.();
+        for (const ref of missing) {
+            toastr.warning(`A card in this reply names the row "${ref}", which isn't in this reply's dice or a row kept from an earlier one, so it was left as the narrator wrote it.`, 'Cast Generator');
+        }
+        if (filled.length) console.debug('[Cast Generator] filled in cards for', filled.join(', '));
+    } catch (e) {
+        console.error('[Cast Generator] filling in cards failed', e);
+    }
 }
 
 // Geometry has its own macro so a quiet encounter still receives position data.
@@ -872,6 +928,7 @@ jQuery(async () => {
         if (event) eventSource.on(event, generationFinished);
     }
     eventSource.on(eventTypes.CHAT_COMPLETION_PROMPT_READY, noteSent);
+    if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, cardsReceived);
     if (eventTypes.CHAT_CHANGED) eventSource.on(eventTypes.CHAT_CHANGED, () => { applyLock(); drawList(); });
     jQuery(document).on('input', '#experimental_macro_engine', () => setTimeout(registerAll));
 });
