@@ -414,6 +414,11 @@ and copy the final returned tag lists without adding invented tags.
   the same size every time. The cock clause is left out, since his card says what he has. A size
   the cast can't make exactly (an anthro outside its heights, a feral more than 3 in off his
   heading) leaves the line to the rules above.
+  The open character card's own character gets that list from the first reply on (1.26.0): his
+  card's `Weight:` (or "weighs N lb"), `Height:` and anthro or feral from its `Species:` line
+  give him the same exact body, and the dice end with a `Card character <name> (…):` line holding
+  his size and next to list. A heading's height is the measurement called tall, or else the first
+  one in feet that isn't a width, a length or a hand, arm, tail, stride or step.
 
 ## Tests
 

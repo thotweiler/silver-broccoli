@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo, headingSize, sizeNextTo } from '../card.js';
+import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo, headingSize, sizeNextTo, cardSize, cardLine } from '../card.js';
 import { compileCast, seededRandom } from '../generator.js';
 
 const cfg = {
@@ -137,8 +137,23 @@ test('the lookup gets each person\'s heading, and a heading gives its form, weig
     assert.deepEqual(headingSize('◆ Ash (feral lion; 350,000 lb, 15 ft tall at the shoulder)'), { form: 'feral', lb: 350000, inches: 180 });
     assert.deepEqual(headingSize('◆ Kai (feral fox; 120000lb)'), { form: 'feral', lb: 120000, inches: null });
     assert.equal(headingSize('◆ Bo (samoyed; 9,000 lb, 6 ft 6 in tall)'), null);
+    assert.deepEqual(headingSize('◆ Bryce Humphrey (Bar Proprietor; anthro samoyed; 6 ft 6 in, 9,000 lb, 9 ft wide; hand about 10 in long, arm about 2 ft 7 in)'), { form: 'anthro', lb: 9000, inches: 78 });
+    assert.deepEqual(headingSize('◆ X (anthro wolf; 9,000 lb, 9 ft wide, 6 ft 6 in)'), { form: 'anthro', lb: 9000, inches: 78 });
+    assert.deepEqual(headingSize('◆ X (anthro wolf; 9,000 lb; arm about 2 ft 7 in, 7 ft 1 in)'), { form: 'anthro', lb: 9000, inches: 85 });
+    assert.deepEqual(headingSize('◆ X (anthro wolf; 9,000 lb, 9 ft wide)'), { form: 'anthro', lb: 9000, inches: null });
     assert.equal(headingSize('◆ Bo (anthro samoyed; 6 ft 6 in tall)'), null);
     assert.equal(sizeNextTo({ takesRequests: false, render: () => '' }, '◆ B (anthro x; 9,000 lb, 6 ft 6 in tall)', 'B', 'James'), null);
+});
+
+test('a character card gives its own character\'s form, weight, height and name', () => {
+    const card = 'Name: Bryce Humphrey\r\nSpecies: Anthropomorphic samoyed\r\nHeight: 6’6”\r\nWeight: 9,000lb\r\nHis friend Vance is a 7 foot tall cheetah.';
+    assert.deepEqual(cardSize(card, 'Bryce'), { form: 'anthro', lb: 9000, inches: 78, name: 'Bryce Humphrey' });
+    assert.deepEqual(cardSize('Species: feral wolf\nHe weighs about 350,000 lb.', 'Ash'), { form: 'feral', lb: 350000, inches: null, name: 'Ash' });
+    assert.deepEqual(cardSize('Height: 7 ft 2 in\nWeight: 12000 lbs\nAn anthro lion.', 'Rex'), { form: 'anthro', lb: 12000, inches: 86, name: 'Rex' });
+    assert.equal(cardSize('Species: human\nWeight: 180 lb', 'Al'), null, 'no form');
+    assert.equal(cardSize('Species: anthro wolf', 'Al'), null, 'no weight');
+    assert.equal(cardLine({ takesRequests: false, render: () => '' }, { form: 'anthro', lb: 9000, inches: 78, name: 'B' }, 'James'), '');
+    assert.equal(cardLine(null, null, 'James'), '');
 });
 
 test('a cast without a card section changes nothing', () => {
@@ -195,6 +210,11 @@ if (process.env.CAST_FILE) {
             assert.deepEqual(r.filled, ['Bryce Humphrey']);
             assert.ok(r.text.includes('- Next to James: ' + list + '\n</state>'));
             assert.equal(sizeNextTo(compiled, '◆ Rex (anthro wolf; 3,000 lb, 2 ft tall)', 'Rex', 'James'), null, 'no body that short');
+            const line = cardLine(compiled, { form: 'anthro', lb: 9000, inches: 78, name: 'Bryce Humphrey' }, 'James');
+            assert.ok(line.startsWith('Card character Bryce Humphrey (the character card\'s own anthro, no dice row; his card\'s size): 9,000 lb, 6 ft 6 in tall, '), line.slice(0, 120));
+            assert.ok(line.endsWith('; next to James: ' + list), 'same list as his heading gives');
+            assert.equal(parseRows(line).length, 0, 'not a row');
+            assert.equal(sizeNextTo(compiled, '◆ Bryce Humphrey (Bar Proprietor; anthro samoyed; 6 ft 6 in, 9,000 lb, 9 ft wide; hand about 10 in long, arm about 2 ft 7 in)', 'Bryce Humphrey', 'James'), list, 'heading without "tall"');
             const feral = sizeNextTo(compiled, '◆ Ash (feral lion; 350,000 lb)', 'Ash', 'James');
             assert.ok(feral && /shorter than his shoulders/.test(feral), 'feral list');
         });

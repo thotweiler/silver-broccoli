@@ -4,7 +4,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom } from './generator.js';
 import { readSystem, parseRead, readPrompt } from './read.js';
-import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo } from './card.js';
+import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine } from './card.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -182,9 +182,11 @@ function roll(id) {
     try {
         const message = lastPlayerMessage();
         const mode = cast.json.adaptiveDice?.version === 1 ? encounterPool(message, cast.json.adaptiveDice) : 'full';
-        const text = cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message, encounterPool: mode, requested: requestedFor(message, cast) });
-        attempt.suppressed = !text && mode === 'quiet';
-        attempt.status = text ? 'generated' : attempt.suppressed ? 'suppressed (Encounter pool: quiet)' : 'empty result';
+        const player = ctx().name1 || 'the player';
+        const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: requestedFor(message, cast) });
+        attempt.suppressed = !rolled && mode === 'quiet';
+        attempt.status = rolled ? 'generated' : attempt.suppressed ? 'suppressed (Encounter pool: quiet)' : 'empty result';
+        const text = [rolled, cardCharacterLine(cast, player)].filter(Boolean).join('\n\n');
         attempt.text = text;
         const list = recentRolls.get(id) ?? [];
         list.push(text);
@@ -195,6 +197,30 @@ function roll(id) {
         attempt.status = 'generator error';
         attempt.error = e?.message ?? String(e);
         console.error(`[Cast Generator] ${id} failed to roll`, e);
+        return '';
+    }
+}
+
+// The open character card's own character, sized from his card, so the dice carry his next to list
+// from the first reply on. Only for a single character's chat and a cast that takes requests.
+const cardLines = new Map();
+function cardCharacterLine(cast, player) {
+    try {
+        const c = ctx();
+        if (c.groupId || !cast?.compiled.takesRequests) return '';
+        const ch = c.characterId !== undefined && c.characterId !== null ? c.characters?.[c.characterId] : null;
+        if (!ch) return '';
+        const d = ch.data || {};
+        const size = cardSize([ch.personality, ch.description, d.personality, d.description].filter(Boolean).join('\n'), ch.name);
+        if (!size) return '';
+        const key = [cast.compiled.id, player, size.name, size.form, size.lb, size.inches].join('|');
+        if (!cardLines.has(key)) {
+            cardLines.set(key, cardLine(cast.compiled, size, player));
+            while (cardLines.size > 20) cardLines.delete(cardLines.keys().next().value);
+        }
+        return cardLines.get(key);
+    } catch (e) {
+        console.warn('[Cast Generator] sizing the card\'s character failed', e);
         return '';
     }
 }
