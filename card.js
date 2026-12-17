@@ -290,7 +290,16 @@ export function headingSize(heading) {
     const form = h.match(/\b(anthro|feral)\b/i)?.[1].toLowerCase();
     const lb = h.match(/(\d{1,3}(?:,\d{3})+|\d+)\s*lb\b/)?.[1];
     if (!form || !lb) return null;
-    const ht = h.match(/(\d+)\s*ft(?:\s*(\d+)\s*in)?\s*tall/);
+    // His height: the measurement called tall, or else the first one in feet that isn't a width,
+    // a length or the size of a hand, arm, tail, stride or step.
+    let ht = h.match(/(\d+)\s*ft(?:\s*(\d+)\s*in)?\s*tall/);
+    if (!ht) {
+        for (const m of h.matchAll(/(\d+)\s*ft(?:\s*(\d+)\s*in)?(?![\w ]{0,3}(?:wide|long|across|deep|round))/g)) {
+            if (/(?:hand|arm|tail|stride|step|reach|paw|head|leg)s?\s+(?:about\s+|around\s+)?$/i.test(h.slice(Math.max(0, m.index - 16), m.index))) continue;
+            ht = m;
+            break;
+        }
+    }
     return { form, lb: +lb.replace(/,/g, ''), inches: ht ? +ht[1] * 12 + +(ht[2] || 0) : null };
 }
 
@@ -300,6 +309,11 @@ export function headingSize(heading) {
  * if the heading gives one, his height within 3 in).
  */
 export function sizeNextTo(compiled, heading, name, player) {
+    return sizeBody(compiled, heading, name, player)?.list ?? null;
+}
+
+/** The exact body for the size in a heading: { size, list } (size is the body's own size part), or null. */
+export function sizeBody(compiled, heading, name, player) {
     const size = headingSize(heading);
     if (!size || !compiled?.takesRequests || typeof compiled.render !== 'function') return null;
     if (size.form === 'anthro' && size.inches == null) return null;
@@ -320,5 +334,34 @@ export function sizeNextTo(compiled, heading, name, player) {
     if (!got || got.lb !== size.lb) return null;
     if (size.inches != null && (got.inches == null || Math.abs(got.inches - size.inches) > (size.form === 'anthro' ? 0 : 3))) return null;
     const list = nextToOf(body, player);
-    return list ? list.replace(/[,;]\s*cock [^,;]*/g, '') : null;
+    return list ? { size: body.split(';')[0].trim(), list: list.replace(/[,;]\s*cock [^,;]*/g, '') } : null;
 }
+
+// ---- A character card's own character in the dice ------------------------------------------------
+// A card's character has no dice row, so from the first reply he would otherwise have only a list
+// the narrator works out by hand. His card's Weight and Height (or "weighs N lb"), and anthro or
+// feral from its Species line, give him the same exact body a heading would, and the dice carry
+// his next to list from the first reply on.
+
+/** The form, weight, height and name a character card gives its own character, or null. */
+export function cardSize(text, fallbackName) {
+    const t = String(text || '');
+    const w = t.match(/\bWeight\s*:\s*(?:about\s+|around\s+|over\s+)?([\d,]+)\s*(?:lb|lbs|pounds)\b/i)
+        || t.match(/\bweighs?\s+(?:about\s+|around\s+|over\s+)?([\d,]+)\s*(?:lb|lbs|pounds)\b/i);
+    const h = t.match(/\bHeight\s*:\s*(?:about\s+|around\s+)?(\d+)\s*(?:ft|feet|foot|['’′])\s*(?:(\d+)\s*(?:in|inches|["”″])?)?/i);
+    const sp = t.match(/\bSpecies\s*:\s*([^\n\r]+)/i)?.[1] || t;
+    const form = /\bferal\b/i.test(sp) ? 'feral' : /\banthro/i.test(sp) ? 'anthro' : null;
+    const name = t.match(/^\s*Name\s*:\s*(.+?)\s*$/im)?.[1] || fallbackName || '';
+    if (!w || !form || !name) return null;
+    return { form, lb: +w[1].replace(/,/g, ''), inches: h ? +h[1] * 12 + +(h[2] || 0) : null, name };
+}
+
+/** The dice line for a card's own character: his exact body's size and next to list, or ''. */
+export function cardLine(compiled, size, player) {
+    if (!size) return '';
+    const ftin = i => `${Math.floor(i / 12)} ft${i % 12 ? ` ${i % 12} in` : ''}`;
+    const heading = `◆ ${size.name} (${size.form}; ${size.lb.toLocaleString('en-US')} lb${size.inches ? `, ${ftin(size.inches)} tall` : ''})`;
+    const b = sizeBody(compiled, heading, size.name, player);
+    return b ? `Card character ${size.name} (the character card's own ${size.form}, no dice row; his card's size): ${b.size}; next to ${player}: ${b.list}` : '';
+}
+
