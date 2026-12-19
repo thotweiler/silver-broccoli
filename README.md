@@ -224,6 +224,8 @@ A detail about how a person stands with someone else ("dating the cheetah", "the
 species isn't his. When a line still names several species, none narrower than another, and his label
 names one of them, that one is his (1.22.2).
 
+The reader writes a name it is given as "named Sam", even when the label is already that name, so a cast's name pattern catches it and the row carries it (1.26.1).
+
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the
 AI to write down details of its own: `requests.readDetails` is a phrase that joins the list of

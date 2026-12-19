@@ -58,9 +58,19 @@ if (json?.requests?.rows?.person) {
         }
     });
 
-    test('open cast: a kind outside the pool rolls no row', () => {
-        for (const kind of ['anthro horse', 'feral deer', 'anthro rabbit', 'anthro Lucario']) {
-            assert.match(ask('him', kind, kind), /MISMATCH/, kind);
+    test('open cast: a name the reader writes as "name:" or "named" is his name', () => {
+        for (const text of ['anthro arctic wolf; name: Sam', 'anthro arctic wolf; named Sam']) {
+            assert.equal(parseRows(ask('Sam', text, text))[0].fields.get('Name'), 'Sam', text);
         }
+    });
+
+    test('open cast: a kind outside the random pool rolls a row when asked for, and never at random', () => {
+        for (const [kind, want] of [['anthro horse', /^anthro horse/], ['feral deer', /^feral deer/], ['anthro rabbit', /^anthro rabbit/], ['feral Shire horse', /^feral Shire horse/]]) {
+            const row = ask('him', kind, kind);
+            assert.doesNotMatch(row, /MISMATCH/, kind);
+            assert.match(parseRows(row)[0].fields.get('Default'), want, kind);
+        }
+        const random = rows(200).map(r => r.fields.get('Default')).join('\n');
+        assert.doesNotMatch(random, /\b(?:horse|deer|rabbit|cow|mouse|elephant)\b/);
     });
 }
