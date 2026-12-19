@@ -58,9 +58,39 @@ if (json?.requests?.rows?.person) {
         }
     });
 
-    test('open cast: a kind outside the pool rolls no row', () => {
-        for (const kind of ['anthro horse', 'feral deer', 'anthro rabbit', 'anthro Lucario']) {
-            assert.match(ask('him', kind, kind), /MISMATCH/, kind);
+    test('open cast: a name the reader writes as "name:" or "named" is his name', () => {
+        for (const text of ['anthro arctic wolf; name: Sam', 'anthro arctic wolf; named Sam']) {
+            assert.equal(parseRows(ask('Sam', text, text))[0].fields.get('Name'), 'Sam', text);
         }
+    });
+
+    test('open cast: a kind the cast has no rows for is rolled under his own kind, never another species', () => {
+        for (const [text, want] of [['species: capybara; anthro', /^anthro capybara$/], ['feral; species/breed: giant moth', /^feral giant moth$/]]) {
+            const r = parseRows(ask('him', text, text))[0];
+            assert.match(r.fields.get('Default').trim(), want, text);
+            assert.match(r.fields.get('Breed nature'), /narrator picks the keywords/, text);
+            assert.ok(r.fields.get(/^anthro/.test(r.fields.get('Default')) ? 'Anthro' : 'Feral'), text);
+        }
+        // a kind the cast knows keeps its own row and keywords
+        const h = parseRows(ask('him', 'species: shire horse; feral', 'shire'))[0];
+        assert.match(h.fields.get('Default'), /^feral Shire horse/);
+        assert.doesNotMatch(h.fields.get('Breed nature'), /narrator picks/);
+    });
+
+    test('open cast: a height asked for with no weight is his height, up to the biggest ferals', () => {
+        for (const [text, want] of [['feral wolf; 12 ft tall', /12 ft tall at the shoulder/], ['feral horse; 17 ft tall', /17 ft tall at the shoulder/], ['anthro bear; 9 ft tall', /^[\d,]+ lb, 9 ft tall/]]) {
+            const r = parseRows(ask('him', text, text))[0];
+            assert.match(r.fields.get(/^feral/.test(r.fields.get('Default')) ? 'Feral' : 'Anthro'), want, text);
+        }
+    });
+
+    test('open cast: a kind outside the random pool rolls a row when asked for, and never at random', () => {
+        for (const [kind, want] of [['anthro horse', /^anthro horse/], ['feral deer', /^feral deer/], ['anthro rabbit', /^anthro rabbit/], ['feral Shire horse', /^feral Shire horse/]]) {
+            const row = ask('him', kind, kind);
+            assert.doesNotMatch(row, /MISMATCH/, kind);
+            assert.match(parseRows(row)[0].fields.get('Default'), want, kind);
+        }
+        const random = rows(200).map(r => r.fields.get('Default')).join('\n');
+        assert.doesNotMatch(random, /\b(?:deer|rabbit|cow|mouse|elephant|horse(?<!Shire horse))\b/);
     });
 }
