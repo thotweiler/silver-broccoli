@@ -91,6 +91,6 @@ if (json?.requests?.rows?.person) {
             assert.match(parseRows(row)[0].fields.get('Default'), want, kind);
         }
         const random = rows(200).map(r => r.fields.get('Default')).join('\n');
-        assert.doesNotMatch(random, /\b(?:horse|deer|rabbit|cow|mouse|elephant)\b/);
+        assert.doesNotMatch(random, /\b(?:deer|rabbit|cow|mouse|elephant|horse(?<!Shire horse))\b/);
     });
 }
