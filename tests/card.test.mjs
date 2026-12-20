@@ -194,7 +194,8 @@ if (process.env.CAST_FILE) {
                     const c = card(expandCards(`<npc>\nRow: ${r.label}\nCurrent status: s\nStanding: freshman\nAge: 22\nField: f\nAppearance: a\nHistory: h\n</npc>`, got, {}, json.card).text);
                     assert.equal(c[0], 'Name: ' + r.fields.get('Name'));
                     const body = c.find(l => l.startsWith('Body: '));
-                    assert.ok(body && body.length > 200, 'body for ' + r.label);
+                    assert.ok(body && body.length > (json.card.rawBody ? 40 : 200), 'body for ' + r.label);
+                    if (json.card.rawBody) assert.ok(!/next to /i.test(body), 'raw body for ' + r.label);
                     assert.ok(body.startsWith('Body: ' + r.fields.get('Default') + '; '));
                     for (const k of ['Wiping', 'Favorite kinks', 'Interests', 'Speech', 'Body manner', 'Flaw']) {
                         assert.ok(c.includes(k + ': ' + r.fields.get(k)), k + ' for ' + r.label);
