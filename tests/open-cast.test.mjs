@@ -58,9 +58,12 @@ if (json?.requests?.rows?.person) {
         }
     });
 
-    test('open cast: a kind outside the pool rolls no row', () => {
+    // Any species asked for by name gets a fresh row of its own, never a mismatch or another row repainted.
+    test('open cast: a kind asked for by name rolls its own row', () => {
         for (const kind of ['anthro horse', 'feral deer', 'anthro rabbit', 'anthro Lucario']) {
-            assert.match(ask('him', kind, kind), /MISMATCH/, kind);
+            const line = ask('him', kind, kind);
+            assert.doesNotMatch(line, /MISMATCH/, kind);
+            assert.match(line, new RegExp('\\| Default: ' + kind + ' \\|'), kind);
         }
     });
 }
