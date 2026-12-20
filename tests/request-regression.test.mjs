@@ -1202,8 +1202,8 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
         if(rawCast.generators.hhMireLight.marks)test('exported cast: a mire hellhound\'s oversized parts and plentiful output are in his measurements',()=>{
             for(const seed of seeds.slice(0,8)){
                 const rows=requested(rollRead(actual,[{who:'a',text:'anthro Samoyed; strong mire hellhound; 7 ft tall; 5400 lb'},{who:'b',text:'anthro Samoyed; strong fire hellhound; 7 ft tall; 5400 lb'}],seed,'','quiet'));
-                assert.match(field(rows[0],'Anthro'),/tongue /);
-                assert.ok(!/tongue /.test(field(rows[1],'Anthro')));
+                assert.match(field(rows[0],'Anthro'),rawCast.scale?/Scale: H\d+a\/W\d+a\+mire$/:/tongue /);
+                assert.ok(!/tongue |\+mire/.test(field(rows[1],'Anthro')));
                 assert.match(field(rows[0],'Hellhound'),/^\[mire hellhound/);
             }
         });
@@ -1233,7 +1233,7 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
                 assert.equal(field(r,'Default'),'feral cheetah cosmic cat',text);
                 assert.match(field(r,'Cosmic cat'),/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/,text);
                 assert.match(field(r,'Feral'),/^35,000 lb/,text);
-                assert.match(field(r,'Feral'),/sitting or lying on him covers all of him/,text);
+                assert.match(field(r,'Feral'),rawCast.scale?/; Scale: H\d+f\/W\d+f$/:/sitting or lying on him covers all of him/,text);
                 const kinks=field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'');
                 if(/diaper/.test(text)){assert.match(kinks,/diaper play$/,text);assert.equal(kinks.split(/, | and /).length,4,kinks)}
                 else assert.equal(kinks.split(/, | and /).length,3,kinks);

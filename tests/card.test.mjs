@@ -213,7 +213,7 @@ if (process.env.CAST_FILE) {
 if (process.env.CAST_FILE) {
     const json = JSON.parse(readFileSync(process.env.CAST_FILE, 'utf8'));
     const compiled = compileCast(json);
-    if (compiled.takesRequests) {
+    if (compiled.takesRequests && !json.scale) {
         test('cast: someone with no row gets the next to list of his heading\'s size, the same each time and without a cock clause', () => {
             const h = '◆ Bryce Humphrey (bar proprietor; anthro samoyed; 9,000 lb, 6 ft 6 in tall, about 8 ft 5 in wide)';
             const list = sizeNextTo(compiled, h, 'Bryce Humphrey', 'James');

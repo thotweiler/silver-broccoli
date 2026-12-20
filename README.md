@@ -376,6 +376,47 @@ reference to an existing person, negation, or conditional future arrival from a 
 character request. Narrators should use only rows that correspond to actual arrivals
 and copy the final returned tag lists without adding invented tags.
 
+## Scale table (1.33.0)
+
+`"scale"` at the top of a cast replaces every "next to" list with two codes and a table written once:
+
+```json
+"scale": { "H": [1.15, 1.3, 1.5, 1.75, 2, 2.5, 3], "W": [40, 80, 160, 320, 640, 1280, 2560],
+           "rows": { "H4a": "H4a (1.5–1.75×): ...", "W5f": "W5f (320–640×): ...", "+mire": "+mire (...): ..." } }
+```
+
+- `H` is his height (a feral's at the shoulder) over `player.height`, `W` his weight over `player.weight`;
+  each number is the edge where the next band starts, so the first band is H1 or W1. The letter after
+  the band is his form, `a` for anthro, `f` for feral.
+- Every body ends on `; Scale: H4a/W5a` instead of a list. A mark that changes his measurements (a
+  mire hellhound's) adds `+mire`, and the table's `+mire` row says how.
+- With `"card": {"rawBody": true}`, a card's Body is the size alone, in semicolons, with its codes:
+  `Body: anthro Shire horse; 11,450 lb; 8 ft tall; 6 ft 9 in wide; hand 12 in; arm 3 ft 2 in; Scale: H4a/W8a`.
+- Each reply, the dice end with `[SCALE ROWS]`: the table rows for the codes of the people on the last
+  state block's Present line (from their kept rows), this reply's Newcomer rows and the open card's
+  own character, each row once, with whose codes they are. Absent people and background rows add none.
+- A code with no row of its own gets the nearest band's.
+
+## Per-scene sizes and the card lorebook (1.32.0)
+
+- `"sceneSizes": true` (casts without a Scale table): background rows print only their raw size, and
+  the dice end with one `[SIZES IN THIS SCENE]` list for each person on the Present line.
+- **Keep cards in the chat's lorebook** (panel, on by default): every card a reply writes is saved as its
+  own entry in the chat's lorebook, keyed on his full and first name, so it comes back only when he is
+  mentioned. The chat's bound lorebook is used (MemoryBooks' included); a chat with none gets a
+  `Cast cards - <chat>` lorebook, bound to it. While it's on, full cards are taken out of the chat
+  history the prompt is built from (the chat itself keeps them), so reply text never sends a card
+  again; cards written before it was on are saved to the lorebook first.
+
+## Lorebooks keyed on the dice (1.33.0)
+
+SillyTavern scans lorebooks before it fills in the preset's macros, so the extension rolls the
+reply's dice at the scan, keeps them, and hands the same dice to `{{castdice-active}}`. The scan
+reads only the rows (Newcomer and background), the scene sizes block and the Card character line,
+not the dice's option lists, and nothing is added to the prompt for it. A lorebook entry keyed on a
+word in them, such as `felkin` or `Hellhound`, fires whenever a row of that kind is rolled, so it
+is there in the reply that brings him in.
+
 ## Optional cast features
 
 - `adaptiveDice` (`version: 1`): reads `Encounter pool: quiet` or `open` from the last `<state>`

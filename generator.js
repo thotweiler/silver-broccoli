@@ -1460,6 +1460,28 @@ function resolveCharacterFields(line, person, tier, config, rng) {
     return result.join(' | ');
 }
 
+// Scale codes (cast option scale): a body's height and weight against the player's, as the bands of
+// the cast's Scale table. H is his height (a feral's at the shoulder) over the player's, W his
+// weight over the player's; each band starts at its edge, and the letter is the form (a or f).
+export function scaleCode(scale, hRatio, wRatio, form) {
+    const band = (edges, r) => 1 + (edges || []).filter(e => r >= e).length;
+    return `H${band(scale.H, hRatio)}${form}/W${band(scale.W, wRatio)}${form}`;
+}
+
+/** The Scale table rows for a set of codes ("H4a", "W6f"): each code's own row, or the nearest band's. */
+export function scaleRows(scale, codes) {
+    const rows = scale?.rows || {};
+    const out = [];
+    for (const code of codes) {
+        const m = /^([HW])(\d+)([af])$/.exec(code);
+        if (!m) { if (rows[code] && !out.includes(rows[code])) out.push(rows[code]); continue; }
+        let row = rows[code];
+        for (let d = 1; !row && d < 9; d++) row = rows[`${m[1]}${+m[2] - d}${m[3]}`] || rows[`${m[1]}${+m[2] + d}${m[3]}`];
+        if (row && !out.includes(row)) out.push(row);
+    }
+    return out;
+}
+
 export function compileCast(cast) {
     if (!cast || typeof cast !== 'object') throw new Error('Cast file is not an object');
     if (cast.format !== FORMAT) throw new Error(`Cast file format must be "${FORMAT}"`);
@@ -2048,7 +2070,13 @@ export function compileCast(cast) {
                 // The player's volume in cubic feet: from player.weight if given, otherwise from his height.
                 const playerVolume = cast.player?.weight > 0 ? cast.player.weight / 62.4 : 0.016 * playerHeight ** 3;
                 const plural = text => text.replace(/^(\w+?)s\b/, '$1');
+                const scaleForm = fits && fitParts.some(p => p.takes === 'along') ? 'f' : 'a';
                 const fitText = (ctx, dims) => {
+                    if (fits && cast.scale) {
+                        // A mark that changes his measurements (a mire hellhound's) rides on the code; its own Scale row says how.
+                        const marked = [...(ctx.lineMarks || [])].filter(m => fitParts.some(p => p.when === m || p.scale?.[m]));
+                        return `; Scale: ${scaleCode(cast.scale, dims.height / playerHeight, dims.weight / (cast.player?.weight || 100), scaleForm)}${marked.map(m => '+' + m).join('')}`;
+                    }
                     if (!fits || ctx.noFits) return '';
                     const you = playerHeight;
                     const name = ctx.fill('{player}');
@@ -2478,6 +2506,7 @@ export function compileCast(cast) {
         readEach: (list, player) => (requests ? requests.readEach(list, player) : []),
         takesRequests: Boolean(requests),
         sceneSizes: Boolean(cast.sceneSizes),
+        scale: cast.scale && typeof cast.scale === 'object' ? cast.scale : null,
         requestLabel: requests ? requests.label : 'Requested',
         readDetails: typeof cast.requests?.readDetails === 'string' ? cast.requests.readDetails : '',
     };
