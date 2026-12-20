@@ -250,7 +250,8 @@ export function stateNextTos(text, player) {
 
 /**
  * Fills each Next to line in the last <state> block. lookup(name, value, heading) gives the list that
- * belongs there, or nothing to leave the line as written; heading is the person's ◆ line.
+ * belongs there, nothing to leave the line as written, or false to take the line out (his card holds
+ * it); heading is the person's ◆ line. Anyone off the block's Present line loses his Next to lines.
  */
 export function fillNextTo(text, player, lookup) {
     const all = [...String(text || '').matchAll(/<state>([\s\S]*?)<\/state>/gi)];
@@ -259,18 +260,34 @@ export function fillNextTo(text, player, lookup) {
     if (!m) return { text, filled };
     let name = null, heading = '';
     const label = new RegExp(`^(\\s*-\\s*Next to ${escapeRe(player)}\\s*:\\s*)(.*)$`, 'i');
-    const lines = m[1].split('\n').map(line => {
+    const others = /^\s*-\s*Next to others\s*:/i;
+    // Someone off the Present line is out of the scene: his entry keeps what he knows and wants, and his
+    // Next to lines come out, to come back from the dice when he is present again.
+    const present = m[1].match(/^\s*Present\s*:(.*)$/im)?.[1];
+    const isPresent = who => present == null || [who, who.split(/\s+/)[0]].some(w => w.length > 1 &&
+        new RegExp(`(?<![\\w'’-])${escapeRe(w)}(?![\\w'’-])`, 'i').test(present));
+    const removed = [];
+    const lines = m[1].split('\n').filter(line => {
+        const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
+        if (h) { name = h[1].trim(); return true; }
+        if (name && norm(name) !== norm(player) && !isPresent(name) && (label.test(line) || others.test(line))) { if (!removed.includes(name)) removed.push(name); return false; }
+        return true;
+    });
+    name = null;
+    const kept = lines.map(line => {
         const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
         if (h) { name = h[1].trim(); heading = line; return line; }
         const n = line.match(label);
         if (!n || !name || norm(name) === norm(player)) return line;
         const want = lookup(name, n[2].trim(), heading);
+        // false: his card holds his list, so the line comes out
+        if (want === false) { if (!removed.includes(name)) removed.push(name); return null; }
         if (!want || want === n[2].trim()) return line;
         filled.push(name);
         return n[1] + want;
     });
     const start = m.index + m[0].indexOf(m[1]);
-    return { text: text.slice(0, start) + lines.join('\n') + text.slice(start + m[1].length), filled };
+    return { text: text.slice(0, start) + kept.filter(l => l !== null).join('\n') + text.slice(start + m[1].length), filled, removed };
 }
 
 /** The next to list of a row's own body (his form's, or the graduate one for a graduate standing). */
