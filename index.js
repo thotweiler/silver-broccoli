@@ -2,9 +2,9 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Cast Generator for SillyTavern.
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
-import { compileCast, cryptoRandom } from './generator.js';
+import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
 import { readSystem, parseRead, readPrompt } from './read.js';
-import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts } from './card.js';
+import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, stripCards } from './card.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -89,7 +89,9 @@ async function askToRead(message, type, cast) {
 
 // SillyTavern runs this before it builds the prompt, so the dice macro finds the reading ready.
 async function readRequests(chat, contextSize, abort, type) {
-    if (type === 'quiet' || type === 'impersonate') return;
+    if (type === 'quiet') return;
+    await cardsOutOfHistory(chat);
+    if (type === 'impersonate') return;
     const s = settings();
     const cast = casts.get(s.activeId);
     if (!s.enabled || !s.aiRead || !cast?.compiled.takesRequests || s.disabled.includes(s.activeId)) return;
@@ -228,7 +230,7 @@ function roll(id) {
         const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: requestedFor(message, cast), context: recentChatText() });
         attempt.suppressed = !rolled && mode === 'quiet';
         attempt.status = rolled ? 'generated' : attempt.suppressed ? 'suppressed (Encounter pool: quiet)' : 'empty result';
-        const scene = sceneSizes(cast, player);
+        const scene = cast.compiled.scale ? sceneScale(cast, player, rolled) : sceneSizes(cast, player);
         let cardChar = cardCharacterLine(cast, player);
         const cardName = cardChar.match(/^Card character (.+?) \(/)?.[1];
         if (cardName && scene.toLowerCase().includes(`\n- ${cardName.toLowerCase()}:`)) cardChar = '';
@@ -243,6 +245,44 @@ function roll(id) {
         attempt.status = 'generator error';
         attempt.error = e?.message ?? String(e);
         console.error(`[Cast Generator] ${id} failed to roll`, e);
+        return '';
+    }
+}
+
+// The Scale table rows this reply needs (cast option scale): one row for each H and W code of the
+// people on the last state block's Present line (from their kept rows) and of this reply's Newcomer
+// rows, each row once, with who it is for. Background rows carry their codes; their rows come once
+// they are in the scene.
+function sceneScale(cast, player, rolled) {
+    try {
+        const scale = cast.compiled.scale;
+        const kept = keptRows();
+        const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
+        const codeOf = line => { const m = String(line || '').match(/Scale: (H\d+[af])\/(W\d+[af])((?:\+\w+)*)/); return m ? [m[1], m[2], ...m[3].split('+').filter(Boolean).map(x => '+' + x)] : null; };
+        const who = new Map();
+        const add = (codes, name) => { for (const c of codes || []) { if (!who.has(c)) who.set(c, []); if (!who.get(c).includes(name)) who.get(c).push(name); } };
+        for (const { name } of presentPeople(sceneState(generationType), player)) {
+            const k = Object.keys(kept).find(n => same(n, name));
+            if (k) add(codeOf(kept[k]), name);
+        }
+        const label = cast.compiled.requestLabel || 'Requested';
+        for (const line of String(rolled || '').split('\n')) {
+            const m = line.match(new RegExp(`^(${label} \\d+)\\b`));
+            if (m) add(codeOf(line), m[1]);
+        }
+        const c = ctx(), ch = !c.groupId && c.characterId != null ? c.characters?.[c.characterId] : null;
+        if (ch) {
+            const d = ch.data || {};
+            const size = cardSize([ch.personality, ch.description, d.personality, d.description].filter(Boolean).join('\n'), ch.name);
+            if (size?.inches) add(scaleCode(scale, size.inches / 12 / (cast.json.player?.height || 5), size.lb / (cast.json.player?.weight || 100), size.form === 'feral' ? 'f' : 'a').split('/'), size.name);
+        }
+        if (!who.size) return '';
+        const rank = c => c[0] === 'H' ? 0 : c[0] === 'W' ? 1 : 2;
+        const order = [...who.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+        const lines = order.map(code => scaleRows(scale, [code])[0]?.replace(/^(\S+ \([^)]*\)):/, `$1 for ${who.get(code).join(', ')}:`)).filter(Boolean);
+        return `[SCALE ROWS: next to ${player}, for the people here and the newcomers]\n${lines.join('\n')}`;
+    } catch (e) {
+        console.error('[Cast Generator] scale rows failed', e);
         return '';
     }
 }
@@ -461,7 +501,7 @@ async function cardsReceived(id, type) {
         // MemoryBooks keeps: the state block leaves his Next to line out instead of repeating it.
         const carded = name => Object.keys(kept).some(n => same(n, name)) || cards.some(n => same(n, name));
         const lookup = (name, value, heading) => {
-            if (cast.compiled.sceneSizes || carded(name)) return false;
+            if (cast.compiled.sceneSizes || cast.compiled.scale || carded(name)) return false;
             const listed = Object.keys(lists).find(n => same(n, name));
             {
                 const fromSize = sizeNextTo(cast.compiled, heading, name, player);
@@ -502,6 +542,28 @@ async function cardsReceived(id, type) {
     }
 }
 
+// Reply text is sent again on every later turn, so with cards kept in the chat's lorebook the full
+// cards are taken out of the history the prompt is built from (the chat itself keeps them): each one
+// comes back from the lorebook when its man is mentioned. Cards from before the lorebook was on are
+// saved to it first, and if saving fails, the history keeps its cards.
+let storedKey = '';
+async function cardsOutOfHistory(chat) {
+    try {
+        if (!settings().cardBook || !Array.isArray(chat)) return;
+        const withCards = chat.map((m, i) => [i, m]).filter(([, m]) => !m?.is_user && /<npc>/i.test(String(m?.mes || '')) && cardTexts(m.mes).length);
+        if (!withCards.length) return;
+        const all = withCards.map(([, m]) => m.mes).join('\n');
+        const key = cardTexts(all).map(c => c.name + ':' + c.body.length).join('|');
+        if (key !== storedKey) {
+            if (!await storeCards(all)) return;
+            storedKey = key;
+        }
+        for (const [i, m] of withCards) chat[i] = { ...m, mes: stripCards(m.mes) };
+    } catch (e) {
+        console.error('[Cast Generator] taking cards out of the history failed', e);
+    }
+}
+
 // Each card a reply writes is kept as its own entry in the chat's lorebook, keyed on his name, so it
 // comes back only when he is mentioned. The chat's bound lorebook is used (MemoryBooks' included);
 // a chat with none gets one, bound to it. An entry already made for him is updated in place.
@@ -518,7 +580,7 @@ async function storeCards(text) {
     try {
         const c = ctx();
         const cards = cardTexts(text);
-        if (!cards.length || typeof c.loadWorldInfo !== 'function' || typeof c.saveWorldInfo !== 'function' || !c.chatMetadata) return;
+        if (!cards.length || typeof c.loadWorldInfo !== 'function' || typeof c.saveWorldInfo !== 'function' || !c.chatMetadata) return false;
         let book = c.chatMetadata.world_info;
         let data = book ? await c.loadWorldInfo(book) : null;
         if (!book || !data) {
@@ -546,8 +608,10 @@ async function storeCards(text) {
         await c.saveWorldInfo(book, data, true);
         await c.updateWorldInfoList?.();
         c.reloadWorldInfoEditor?.(book, false);
+        return true;
     } catch (e) {
         console.error('[Cast Generator] keeping cards in the lorebook failed', e);
+        return false;
     }
 }
 

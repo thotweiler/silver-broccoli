@@ -111,7 +111,13 @@ function bodyOf(row, cfg, standing) {
 // people in the scene instead of riding on every card.
 const cardBody = (row, cfg, standing) => {
     const b = bodyOf(row, cfg, standing);
-    return cfg.rawBody && b ? b.replace(/;\s*next to [^:;]+:[\s\S]*$/i, '').trim() : b;
+    if (!cfg.rawBody || !b) return b;
+    // Raw cards: the size alone, as "7,900 lb; 7 ft 8 in tall; 5 ft 9 in wide; hand 12 in; arm 3 ft 1 in",
+    // and a Scale code where the cast gives one.
+    const t = b.replace(/;\s*next to [^:;]+:[\s\S]*$/i, '').trim();
+    const at = t.search(/;\s*Scale:/);
+    const size = at < 0 ? t : t.slice(0, at), code = at < 0 ? '' : t.slice(at);
+    return size.replace(/,\s+/g, '; ').replace(/\bhand ([^;]+?) long\b/g, 'hand $1') + code;
 };
 
 function fill(template, row, extra) {
@@ -420,6 +426,11 @@ export function sceneSizeBlock(stateText, player, lookup) {
         if (list) lines.push(`- ${name}: ${list}`);
     }
     return lines.length ? `[SIZES IN THIS SCENE: each person present, next to ${player}; worked out by the dice, not written in cards or the state block]\n${lines.join('\n')}` : '';
+}
+
+/** The text without its full cards (an <npc> block with a Name line); short cards stay. */
+export function stripCards(text) {
+    return String(text || '').replace(CARD, (whole, body) => cardLines(body).some(w => norm(w.label) === 'name') ? '' : whole).replace(/\n{3,}/g, '\n\n');
 }
 
 /** Every full card in a text with a Name line: [{ name, body }], body without its <npc> tags. */
