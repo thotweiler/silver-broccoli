@@ -2275,6 +2275,26 @@ export function compileCast(cast) {
                 return v;
             };
         }
+        if (def.itemMarks !== undefined) {
+            // Marks that one item puts on its row when it rolls, for a later roll's "drop" to read:
+            // "itemMarks": {"formal": ["formal"]} on a speech register lets the same row's manner
+            // drop "nicknaming". Set from the roll as it stands, after any drop of its own.
+            if (!['list', 'choose'].includes(def.type)) fail(path, 'itemMarks needs a list or choose generator');
+            if (!def.itemMarks || typeof def.itemMarks !== 'object' || Array.isArray(def.itemMarks) ||
+                Object.values(def.itemMarks).some(v => !Array.isArray(v) || !v.length || v.some(x => typeof x !== 'string' || !x))) {
+                fail(path, 'itemMarks must be like {"item": ["mark", ...]}');
+            }
+            const own = new Set(entriesOf(def.items, path).map(([v]) => v));
+            for (const item of Object.keys(def.itemMarks)) if (!own.has(item)) fail(path, `itemMarks names "${item}", which is not an item`);
+            const markRes = Object.entries(def.itemMarks).map(([item, marks]) =>
+                [new RegExp(`(?<![\\w'’-])${escapeRe(item)}(?![\\w'’-])`, 'i'), marks]);
+            const roll = gens[key];
+            gens[key] = ctx => {
+                const v = roll(ctx);
+                for (const [re, marks] of markRes) if (re.test(String(v))) marks.forEach(m => ctx.lineMarks.add(m));
+                return v;
+            };
+        }
         if (def.once === 'line') {
             // Rolled once per row: every reference in the same row gets the same value.
             const roll = gens[key];

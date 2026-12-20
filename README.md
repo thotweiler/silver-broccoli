@@ -109,6 +109,12 @@ Generator types:
 the mark (a roll with `"marks"` sets it): a cosmic cat's row drops magical majors and hobbies. The roll
 is made again until it holds none of them, so the rest keep their weights.
 
+`"itemMarks": {"item": ["mark", ...]}` (1.35.0), on a list or choose generator, sets a mark only when
+that item rolls, so a later roll in the same row can `drop` what would contradict it: a speech
+register with `"itemMarks": {"formal": ["formal"]}` and a manner with `"drop": {"formal":
+["nicknaming"]}` never give one person a formal register and a nicknaming habit. The marking roll
+has to come before the dropping one in the row's text.
+
 `"unique": "line"` keeps a list from repeating within one line (1st, 2nd and 3rd differ) and
 `"unique": "render"` keeps it from repeating anywhere in the block (names). When a list is shorter
 than the line, it starts over.
