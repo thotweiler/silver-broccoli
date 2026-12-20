@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo, headingSize, sizeNextTo, cardSize, cardLine } from '../card.js';
+import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo, headingSize, sizeNextTo, cardSize, cardLine, presentPeople, sceneSizeBlock } from '../card.js';
 import { compileCast, seededRandom } from '../generator.js';
 
 const cfg = {
@@ -194,7 +194,8 @@ if (process.env.CAST_FILE) {
                     const c = card(expandCards(`<npc>\nRow: ${r.label}\nCurrent status: s\nStanding: freshman\nAge: 22\nField: f\nAppearance: a\nHistory: h\n</npc>`, got, {}, json.card).text);
                     assert.equal(c[0], 'Name: ' + r.fields.get('Name'));
                     const body = c.find(l => l.startsWith('Body: '));
-                    assert.ok(body && body.length > 200, 'body for ' + r.label);
+                    assert.ok(body && body.length > (json.card.rawBody ? 40 : 200), 'body for ' + r.label);
+                    if (json.card.rawBody) assert.ok(!/next to /i.test(body), 'raw body for ' + r.label);
                     assert.ok(body.startsWith('Body: ' + r.fields.get('Default') + '; '));
                     for (const k of ['Wiping', 'Favorite kinks', 'Interests', 'Speech', 'Body manner', 'Flaw']) {
                         assert.ok(c.includes(k + ': ' + r.fields.get(k)), k + ' for ' + r.label);
@@ -240,4 +241,21 @@ import { READ_SYSTEM } from '../read.js';
 test('the reader takes standing from his place in the scene when the message leaves it unsaid', () => {
     assert.match(READ_SYSTEM, /student or faculty, and his year or rank, from the message's words or, where it leaves them unsaid, from his place in the scene/);
     assert.match(READ_SYSTEM, /his standing aside when his place in the scene settles it/);
+});
+
+test('scene sizes: a line for each person on the Present line, from the lookup, and nothing for anyone else', () => {
+    const st = 'As of: now\nPresent: James; Bram; a crowd\n◆ James (5 ft)\n◆ Ivo Marsh (freshman; anthro Samoyed; 6,000 lb, 7 ft tall)\n- Wants: a\n◆ Bram Tolle (freshman; feral rottweiler; 40,000 lb)\n- Wants: b';
+    assert.deepEqual(presentPeople(st, 'James').map(p => p.name), ['Bram Tolle']);
+    const block = sceneSizeBlock(st, 'James', (name, heading) => heading.includes('feral') ? 'LIST' : null);
+    assert.ok(block.startsWith('[SIZES IN THIS SCENE'));
+    assert.ok(block.endsWith('\n- Bram Tolle: LIST'));
+    assert.equal(sceneSizeBlock(st, 'James', () => null), '');
+    assert.equal(sceneSizeBlock('', 'James', () => 'x'), '');
+});
+
+test('rawBody cards keep the body\'s size and leave its comparisons out', () => {
+    const raw = { ...cfg, rawBody: true };
+    const t = expandCards('<npc>\nRow: Requested 1\nStanding: freshman\n</npc>', rows, {}, raw).text;
+    assert.ok(!/next to James/.test(t), t);
+    assert.ok(/Body: [^\n]*\d/.test(t) || /lb/.test(t), t);
 });
