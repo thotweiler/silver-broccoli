@@ -380,9 +380,10 @@ and copy the final returned tag lists without adding invented tags.
 
 SillyTavern scans lorebooks before it fills in the preset's macros, so the extension rolls the
 reply's dice at the scan, keeps them, and hands the same dice to `{{castdice-active}}`. The scan
-reads only the Newcomer rows, the scene sizes block and the Card character line (nothing is added
-to the prompt for it), so a lorebook entry keyed on a word in them, such as `feral` or `Hellhound`,
-fires in the same reply that brings that person in. Background rows aren't scanned.
+reads only the rows (Newcomer and background), the scene sizes block and the Card character line,
+not the dice's option lists, and nothing is added to the prompt for it. A lorebook entry keyed on a
+word in them, such as `felkin` or `Hellhound`, fires whenever a row of that kind is rolled, so it
+is there in the reply that brings him in.
 
 ## Optional cast features
 

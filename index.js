@@ -178,7 +178,8 @@ function encounterPool(message, cfg) {
 // The lorebook scan comes before the preset's macros, so the dice for a reply are rolled when the
 // scan reads them, kept, and handed to the preset's macro: lorebook entries keyed on a newcomer's
 // form or kind (feral, hellhound, ...) then fire in the same reply that brings him in. Only the
-// Newcomer rows and the scene sizes are scanned; nothing of this goes into the prompt by itself.
+// rows themselves and the scene sizes are scanned (not the dice's option lists); nothing of this
+// goes into the prompt by itself.
 const preRolls = new Map();
 const SCAN_KEY = 'castgen_scan';
 const castId = id => id === 'active' && !casts.has(id) ? settings().activeId : id;
@@ -193,7 +194,7 @@ function scanText() {
     if (!casts.has(key)) return '';
     const text = roll('active');
     preRolls.set(key, text);
-    const rows = text.split('\n').filter(l => /^(?:Newcomer|Requested) \d+\b/.test(l) || /^- [^:]+:/.test(l) || /^Card character /.test(l));
+    const rows = text.split('\n').filter(l => /^[^:\n]{1,60}\d+(?: \([^)\n]*\))?: Name: /.test(l) || /^- [^:]+:/.test(l) || /^Card character /.test(l));
     return rows.join('\n');
 }
 function registerScan() {
