@@ -383,7 +383,11 @@ and copy the final returned tag lists without adding invented tags.
   (the labels of fields that carry a supernatural payload over a base species, `Hellhound` and
   `Cosmic cat` unless the cast names its own) layer a second nature over the first; `rankUp`
   adds a recalculation block when `trigger` matches the message, under `heading` if the cast
-  gives one; `academic` collapses standing, age and field alternatives for requested rows.
+  gives one; `rankUp.draws` (1.28.0) lists each hellhound type or cosmic cat subtype as `{label, match,
+  parts, maximum}`, where `parts` maps a name (`Looks`, `Powers`, `Battle`) to `[grounded generator, full
+  generator]`: a rank-up prints the full pool in a shuffled draw order, items outside the grounded pool
+  marked `(Strong+)`, plus the `maximum` note, for each type whose `match` the message hits, or else
+  each one found in the last eight chat messages, so new looks and powers come from the dice; `academic` collapses standing, age and field alternatives for requested rows.
 - `geometry` (`version: 1` or `2`): adds standing landmark heights to rows that match
   `rowPattern` (Requested, Student and Faculty rows unless the cast gives its own) and fills
   `{{castgeometry}}` from the last state block. `version: 0` or no `geometry` turns both off.

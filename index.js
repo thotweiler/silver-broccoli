@@ -129,6 +129,12 @@ function save() {
     ctx().saveSettingsDebounced();
 }
 
+/** The last few messages, so a rank-up can tell which kind of hellhound or cosmic cat is in the scene. */
+function recentChatText(count = 8) {
+    const chat = ctx().chat || [];
+    return chat.slice(-count).filter(m => !m?.is_system).map(m => String(m?.mes || '')).join('\n');
+}
+
 /** The player's latest message: what the new people get fitted to. */
 function lastPlayerMessage() {
     const chat = ctx().chat || [];
@@ -183,7 +189,7 @@ function roll(id) {
         const message = lastPlayerMessage();
         const mode = cast.json.adaptiveDice?.version === 1 ? encounterPool(message, cast.json.adaptiveDice) : 'full';
         const player = ctx().name1 || 'the player';
-        const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: requestedFor(message, cast) });
+        const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: requestedFor(message, cast), context: recentChatText() });
         attempt.suppressed = !rolled && mode === 'quiet';
         attempt.status = rolled ? 'generated' : attempt.suppressed ? 'suppressed (Encounter pool: quiet)' : 'empty result';
         const text = [rolled, cardCharacterLine(cast, player)].filter(Boolean).join('\n\n');
@@ -736,7 +742,7 @@ function drawList() {
                 save();
                 drawList();
             }),
-            button('Preview', 'fa-dice', () => show(`${name}: preview roll (not sent)`, cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message: lastPlayerMessage(), requested: requestedFor(lastPlayerMessage(), cast) }))),
+            button('Preview', 'fa-dice', () => show(`${name}: preview roll (not sent)`, cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message: lastPlayerMessage(), requested: requestedFor(lastPlayerMessage(), cast), context: recentChatText() }))),
             button('Last roll', 'fa-clock-rotate-left', () => show(`${name}: roll diagnostics`, rollReport(id))),
             button('Export', 'fa-file-export', () => download(`${id}.json`, JSON.stringify({ ...cast.json, name }, null, 1))),
         ];
