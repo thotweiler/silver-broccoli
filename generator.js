@@ -2219,6 +2219,23 @@ export function compileCast(cast) {
 
     const rankUpCfg = cast.rowResolution?.rankUp;
     const rankUpRe = rankUpCfg?.trigger ? new RegExp(rankUpCfg.trigger, 'i') : null;
+    // rankUp.draws: for each hellhound type or cosmic cat subtype, the pools a rank-up draws new
+    // looks, powers and battle powers from. Each part names [grounded generator, full generator];
+    // a rank-up prints the full pool in a shuffled order, marking what only opens from Strong up.
+    const rankUpDraws = (rankUpCfg?.draws || []).map((d, n) => {
+        const path = `rowResolution.rankUp.draws[${n}]`;
+        if (!d || typeof d.label !== 'string' || typeof d.match !== 'string') fail(path, 'needs a label and a match');
+        let re;
+        try { re = new RegExp(d.match, 'i'); } catch { fail(path, 'match is not a valid regular expression'); }
+        const parts = Object.entries(d.parts || {}).map(([name, pair]) => {
+            if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(k => defs[k] && ['choose', 'list'].includes(defs[k].type)))
+                fail(path, `parts.${name} must name a grounded and a full choose or list generator`);
+            const itemsOf = k => Array.isArray(defs[k].items) ? defs[k].items : Object.keys(defs[k].items);
+            return { name, low: new Set(itemsOf(pair[0])), full: itemsOf(pair[1]), suffix: defs[pair[1]].suffix || {} };
+        });
+        if (!parts.length) fail(path, 'needs at least one part');
+        return { label: d.label, re, parts, maximum: typeof d.maximum === 'string' ? d.maximum : '' };
+    });
 
     // The state one render works in: what has been used, what this line has rolled once, and
     // (for size bounds) the form and size this line's body came out at.
@@ -2275,7 +2292,7 @@ export function compileCast(cast) {
 
     // requested: the people the AI read the message as asking for ({who, text} each). Given, it
     // replaces reading the message by its words, and an empty list means nobody was asked for.
-    function render(rng = cryptoRandom, vars = {}, { message = '', encounterPool = 'full', requested = null } = {}) {
+    function render(rng = cryptoRandom, vars = {}, { message = '', encounterPool = 'full', requested = null, context = '' } = {}) {
         const asked = !requests ? [] : Array.isArray(requested) ? requests.readEach(requested, vars.player)
             : message ? requests.read(message, vars.player) : [];
         const wantRankUp = Boolean(rankUpRe && message && rankUpRe.test(message));
@@ -2377,6 +2394,15 @@ export function compileCast(cast) {
             );
             out.push('New-tier rolls: ' + tierRolls.join(' | '));
             if (traitOrders) out.push('Shuffled alignment keyword draw order: ' + traitOrders);
+            // Draw orders for the types the message names, else for those in the recent chat.
+            const named = rankUpDraws.filter(d => d.re.test(message));
+            const drawFor = named.length ? named : rankUpDraws.filter(d => context && d.re.test(context));
+            for (const d of drawFor) {
+                ctx.newItem();
+                const parts = d.parts.map(p => p.name + ': ' + shuffle(p.full).map(item =>
+                    item + (p.suffix[item] ? ctx.fill(p.suffix[item]) : '') + (p.low.has(item) ? '' : ' (Strong+)')).join('; '));
+                out.push(`Rank-up draw order, ${d.label} — ${parts.join(' | ')}` + (d.maximum ? ` | At Maximum: ${d.maximum}` : ''));
+            }
         }
         return out.join('\n').split('\n').map(line => augmentStandingRow(line, cast.geometry)).join('\n');
     }

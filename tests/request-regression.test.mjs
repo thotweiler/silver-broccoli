@@ -1384,3 +1384,29 @@ test('a detail about how he stands with someone else is not his species, and the
         checkRow(requested(rollRead(c,[{who:'the arctic wolf',text:'feral; arctic wolf; red fox'}],seed,'','quiet'))[0],['arctic wolf'],'feral');
     }
 });
+
+test('a rank-up prints draw orders for new looks, powers and battle powers of the types in the message or the recent chat',()=>{
+    const c=compileCast({format:'cast-generator/1',id:'rank-draws',name:'Rank draws',
+        generators:{superImpactStrong:list(['3 traits']),breedDisplaceStrong:list(['partial']),
+            mireLooksLight:{type:'choose',count:1,items:{'a glossy nose':1,'glossy fur':1}},
+            mireLooksMaximum:{type:'choose',count:3,items:{'a glossy nose':1,'glossy fur':1,'eyes like':1},suffix:{'eyes like':' {metal}'}},
+            metal:list(['polished steel']),
+            firePowersLight:list(['lights candles']),firePowersMaximum:list(['lights candles','steps through fire'])},
+        rowResolution:{version:1,rankUp:{trigger:'\\branks? up\\b',tiers:['Strong'],draws:[
+            {label:'mire hellhound',match:'\\bmire hellhound',parts:{Looks:['mireLooksLight','mireLooksMaximum']}},
+            {label:'fire hellhound',match:'\\bfire hellhound',parts:{Powers:['firePowersLight','firePowersMaximum']},maximum:'full-body flame armor'}]}},
+        layout:['Dice']});
+    const r=(message,context='')=>c.render(seededRandom('d'),{},{message,context});
+    const named=r('The mire hellhound ranks up.');
+    const line=named.split('\n').find(l=>l.startsWith('Rank-up draw order, mire hellhound'));
+    assert.ok(line,named);
+    const looks=line.split('Looks: ')[1].split('; ');
+    assert.deepEqual([...looks].sort(),['a glossy nose','eyes like polished steel (Strong+)','glossy fur']);
+    assert.doesNotMatch(named,/fire hellhound —/);
+    const fromChat=r('Hasan ranks up.','Hellhound: [fire hellhound, ancestor from Hell');
+    assert.match(fromChat,/Rank-up draw order, fire hellhound — Powers: .*steps through fire \(Strong\+\).* \| At Maximum: full-body flame armor/);
+    assert.doesNotMatch(fromChat,/mire hellhound —/);
+    assert.doesNotMatch(r('Hasan ranks up.'),/Rank-up draw order/);
+    assert.throws(()=>compileCast({format:'cast-generator/1',id:'bad',generators:{},layout:['x'],
+        rowResolution:{version:1,rankUp:{trigger:'x',draws:[{label:'a',match:'a',parts:{Looks:['nope','nope']}}]}}}),/parts\.Looks/);
+});
