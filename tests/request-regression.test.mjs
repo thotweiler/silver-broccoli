@@ -874,6 +874,24 @@ test('"taller than 90% of students" is measured against the tier\'s own rows, an
     assert.equal(p.length,2);
     for(const x of p)assert.deepEqual(x.bounds.pct,{hAbove:0.5,wAbove:0.5});
 });
+test('"as tall and as fat as an undergrad can get" and other limits roll the very top of that tier',()=>{
+    const {cfg}=sizedFixture(),c=compileCast(cfg);
+    for(const message of [
+        'An anthro wolf student, as tall and as fat of an anthro as a sophomore can get.',
+        'An anthro wolf student; as tall and as fat as an undergraduate can get.',
+        'An anthro wolf student who hits the limits for height and weight for undergraduates.',
+        'An anthro wolf student; max undergraduate height and weight.',
+        'An anthro wolf student; height and weight: student max.',
+        'An anthro wolf student, the tallest, fattest undergrad possible.',
+        'An anthro wolf student, as big as they come.',
+    ])for(const seed of seeds){const b=bodyOf(requested(roll(c,message,seed))[0]);assert.deepEqual(b,{w:12000,h:8},message)}
+    // one dimension alone: only that one is at the top
+    for(const seed of seeds){const b=bodyOf(requested(roll(c,'An anthro wolf student, as tall as possible.',seed))[0]);assert.equal(b.h,8)}
+    // a number after "maximum" is a bound, a word that names no population is not a limit, and comparisons are not limits
+    assert.equal(c.read('An anthro wolf student, as big as a house.')[0].bounds,undefined);
+    assert.equal(c.read('An anthro wolf student, maximum wolf size.')[0].bounds,undefined);
+    assert.notEqual(c.read('An anthro wolf student, maximum height 7 ft.')[0].bounds?.pct?.hAbove,1);
+});
 test('a cast\'s size words and "fatter than average" ask for more than the median',()=>{
     const {cfg}=sizedFixture();
     cfg.requests.sizeBounds.words=[{match:"(?<![\\w'’-])(?:(?:quite|very)\\s+)*fat(?![\\w'’-])(?!\\s+play\\b)",pct:{wAbove:0.5}}];

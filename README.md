@@ -309,7 +309,11 @@ or "a freshman anthro canine, 11,700 lb and 8 ft tall" (that weight, or as near 
 "weighs about" allows 5% either way), and shares of a population: "taller and fatter than 90% of
 undergraduates", "taller than 90% of his breed" (his own species' rows), "weighs >90% more than the
 average for his breed" (read the same way), "bigger than most students",
-"shorter than nearly all professors", "fatter than average". `words` lets a cast give its own size words
+"shorter than nearly all professors", "fatter than average". Limits (1.30.0) roll the very top
+of a population, the most its rows can reach: "as tall and as fat as an undergrad can get", "hits the
+limits for height and weight for undergraduates", "max undergrad height and weight", "the tallest,
+fattest undergrad possible", "as big as they come" (tall/height is height, fat/heavy/weight is weight,
+big/size is both). `words` lets a cast give its own size words
 a bound (`[{"match": "(?:quite\\s+)?fat", "pct": {"wAbove": 0.5}}]` makes "quite fat" heavier than the
 median), with `pct` (`hAbove`, `hBelow`, `wAbove`, `wBelow` as shares) or `hMin`, `hMax`, `wMin`, `wMax`
 (feet and pounds). `populations` names each tier's words for its people
