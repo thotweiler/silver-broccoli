@@ -2049,7 +2049,7 @@ export function compileCast(cast) {
                 const playerVolume = cast.player?.weight > 0 ? cast.player.weight / 62.4 : 0.016 * playerHeight ** 3;
                 const plural = text => text.replace(/^(\w+?)s\b/, '$1');
                 const fitText = (ctx, dims) => {
-                    if (!fits) return '';
+                    if (!fits || ctx.noFits) return '';
                     const you = playerHeight;
                     const name = ctx.fill('{player}');
                     const marks = ctx.lineMarks || new Set();
@@ -2421,11 +2421,16 @@ export function compileCast(cast) {
                 continue;
             }
             const parts = [];
-            for (let i = 1; i <= item.repeat; i++) {
-                ctx.newLine();
-                const line = ctx.fill(item.item, { i, ordinal: ordinal(i) });
-                parts.push(resolveCharacterFields(line, null, null, cast.rowResolution, rng));
-            }
+            // With scene sizes on, ordinary rows carry their size alone: whoever steps out of them gets his
+            // comparisons from the scene's size lines once he is in the scene.
+            ctx.noFits = Boolean(cast.sceneSizes);
+            try {
+                for (let i = 1; i <= item.repeat; i++) {
+                    ctx.newLine();
+                    const line = ctx.fill(item.item, { i, ordinal: ordinal(i) });
+                    parts.push(resolveCharacterFields(line, null, null, cast.rowResolution, rng));
+                }
+            } finally { ctx.noFits = false; }
             out.push(ctx.fill(item.prefix || '') + parts.join(item.join ?? '\n') + ctx.fill(item.suffix || ''));
         }
         if (wantRankUp) {
@@ -2472,6 +2477,7 @@ export function compileCast(cast) {
         read: (message, player) => (requests ? requests.read(message, player) : []),
         readEach: (list, player) => (requests ? requests.readEach(list, player) : []),
         takesRequests: Boolean(requests),
+        sceneSizes: Boolean(cast.sceneSizes),
         requestLabel: requests ? requests.label : 'Requested',
         readDetails: typeof cast.requests?.readDetails === 'string' ? cast.requests.readDetails : '',
     };

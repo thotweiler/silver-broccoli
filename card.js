@@ -107,6 +107,13 @@ function bodyOf(row, cfg, standing) {
     return any ? row.fields.get(any) : undefined;
 }
 
+// With rawBody, a card's body keeps its size alone: the comparisons are worked out each reply for the
+// people in the scene instead of riding on every card.
+const cardBody = (row, cfg, standing) => {
+    const b = bodyOf(row, cfg, standing);
+    return cfg.rawBody && b ? b.replace(/;\s*next to [^:;]+:[\s\S]*$/i, '').trim() : b;
+};
+
 function fill(template, row, extra) {
     let missing = false;
     const out = String(template).replace(/\{([^{}]+)\}/g, (_, k) => {
@@ -138,7 +145,7 @@ export function buildCard(row, written, cfg) {
         else extras.push(w);
     }
     const standing = mine.get('Standing') ?? row.fields.get('Standing') ?? row.fields.get('Standing & Age');
-    const extra = { body: bodyOf(row, cfg, standing) };
+    const extra = { body: cardBody(row, cfg, standing) };
     const out = [];
     for (const [label, template] of lines) {
         if (mine.has(label)) { out.push(`${label}: ${mine.get(label)}`); continue; }
@@ -171,7 +178,7 @@ export function expandCards(text, rows, kept, cfg) {
             if (row) {
                 const has = new Set(written.map(w => norm(w.label)));
                 const standing = written.find(w => norm(w.label) === 'standing')?.value ?? row.fields.get('Standing');
-                const extra = { body: bodyOf(row, cfg, standing) };
+                const extra = { body: cardBody(row, cfg, standing) };
                 const lacks = cfg.lines.some(([label, template, aliases]) => template != null && fill(template, row, extra) !== undefined
                     && ![label, ...(aliases || [])].some(l => has.has(norm(l))));
                 if (!lacks) row = null;
@@ -383,3 +390,44 @@ export function cardLine(compiled, size, player) {
     return b ? `Card character ${size.name} (the character card's own ${size.form}, no dice row; his card's size): ${b.size}; next to ${player}: ${b.list}` : '';
 }
 
+
+// ---- Size lines for the people in the scene ----------------------------------------------------
+// With scene sizes on, nobody's comparisons ride on cards, rows or state entries: each reply's dice
+// carry one line for each person on the last state block's Present line, worked out from his row or
+// the size in his heading, and nothing for anyone else.
+
+/** Who the Present line names, and each person's ◆ heading: [{ name, heading }] for the present ones. */
+export function presentPeople(stateText, player) {
+    const st = String(stateText || '');
+    const present = st.match(/^\s*Present\s*:(.*)$/im)?.[1] ?? '';
+    const out = [];
+    for (const line of st.split('\n')) {
+        const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
+        if (!h) continue;
+        const name = h[1].trim();
+        if (norm(name) === norm(player)) continue;
+        const here = [name, name.split(/\s+/)[0]].some(w => w.length > 1 && new RegExp(`(?<![\\w'’-])${escapeRe(w)}(?![\\w'’-])`, 'i').test(present));
+        if (here && !out.some(p => norm(p.name) === norm(name))) out.push({ name, heading: line.trim() });
+    }
+    return out;
+}
+
+/** The scene's size block: a line per present person whose list lookup(name, heading) finds, or ''. */
+export function sceneSizeBlock(stateText, player, lookup) {
+    const lines = [];
+    for (const { name, heading } of presentPeople(stateText, player)) {
+        const list = lookup(name, heading);
+        if (list) lines.push(`- ${name}: ${list}`);
+    }
+    return lines.length ? `[SIZES IN THIS SCENE: each person present, next to ${player}; worked out by the dice, not written in cards or the state block]\n${lines.join('\n')}` : '';
+}
+
+/** Every full card in a text with a Name line: [{ name, body }], body without its <npc> tags. */
+export function cardTexts(text) {
+    const out = [];
+    for (const [, body] of String(text || '').matchAll(CARD)) {
+        const name = cardLines(body).find(w => norm(w.label) === 'name')?.value?.trim();
+        if (name) out.push({ name, body: body.trim() });
+    }
+    return out;
+}
