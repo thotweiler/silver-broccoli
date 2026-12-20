@@ -1018,10 +1018,10 @@ test('a kind word right after a species it includes is that one person; a rankin
 test('a cast can name details of its own for the AI reader',async()=>{
     const {readSystem}=await import('../read.js');
     const plain=readSystem('James','');
-    assert.ok(plain.includes('his name if given; and each of his traits'));
+    assert.ok(plain.includes('his name if given, written as "named" and the name (named Sam), even when his label is that name; and each of his traits'));
     assert.ok(!plain.includes('{details}')&&!plain.includes('{player}'));
     const extra=readSystem('James','his tier as a word.');
-    assert.ok(extra.includes('his name if given; his tier as a word; and each of his traits'));
+    assert.ok(extra.includes('his name if given, written as "named" and the name (named Sam), even when his label is that name; his tier as a word; and each of his traits'));
 });
 
 test('a roll can mark its row so the body measures on that row scale, and a part can show only on marked rows',()=>{

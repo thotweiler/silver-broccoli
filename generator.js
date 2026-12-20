@@ -1269,6 +1269,25 @@ function compileRequests(spec, defs, noteRefs) {
                 const shared = [...p.species.forms].filter(f => sets.every(set => set.has(f)));
                 if (shared.length && shared.length < p.species.forms.size) p.species.forms = new Set(shared);
             }
+            // A bare height ("12 ft tall", "16 ft at the shoulder") that no cast field took and no bound
+            // holds is his height: the body works out the weight that goes with it (1.27.0).
+            if (!p.bounds && !Object.keys(p.fix).some(k => /body|size/i.test(k))) {
+                for (const m of one.matchAll(HEIGHT_TEXT)) {
+                    const tail = one.slice(m.index + m[0].length);
+                    if (!/^\s*(?:tall|high|in\s+height|at\s+the\s+shoulders?)(?![\w'’-])/i.test(tail)) continue;
+                    if (/(?:at\s+least|over|under|above|below|between|than|up\s+to|minimum|maximum|and|to|-)\s*$/i.test(one.slice(0, m.index))) continue;
+                    const v = smallNumber(m[1]) + Number(m[2] || 0) / 12;
+                    p.bounds = { hMin: v - 1 / 24, hMax: v + 1 / 24, pct: {} };
+                    break;
+                }
+            }
+            // A kind the cast has no rows for, written by the reader as "species: capybara", is still
+            // what he is: the row is rolled from a species of his form and printed with his kind.
+            if (!p.species.names) {
+                const kind = /(?:^|[;\n])\s*(?:species|breed|kind)(?:\s*\/\s*(?:breed|kind|species))*\s*:\s*([^;\n]+)/i.exec(text)?.[1]
+                    ?.replace(/\b(?:anthro|feral|anthropomorphic)\b/gi, ' ').replace(/[.,!?*]+/g, ' ').replace(/\s+/g, ' ').trim();
+                if (kind && /^[\p{L}][\p{L}'’ -]{0,40}$/u.test(kind) && !/\b(?:any|random|unknown|unspecified|none)\b/i.test(kind)) p.literalSpecies = kind;
+            }
             p.who = label || found.find(q => q.who)?.who || undefined;
             mentionsOf.set(p, distinct);
             out.push(p);
@@ -1361,6 +1380,8 @@ function resolveCharacterFields(line, person, tier, config, rng) {
             } else if (strength === 'one strong trait') parts[natureIndex] += ' (' + traits[Math.floor(rng() * traits.length)] + ')';
             else if (strength === 'against type') parts[natureIndex] += ' (typical tendencies are not characteristic of this individual: ' + traits.join(', ') + ')';
             else if (['strong','moderate','faint'].includes(strength)) parts[natureIndex] += ' (' + traits.join(', ') + ')';
+        } else if (!base && strength && !/\(/.test(strength)) {
+            parts[natureIndex] += ` (the narrator picks the keywords, single words, from what a ${species} is known for)`;
         }
     }
     const superIndex = superFields.map(find).find(i => i >= 0) ?? -1;
@@ -1992,7 +2013,10 @@ export function compileCast(cast) {
                     }
                     const [form, species] = pick ?? table.values[table.index(ctx.rng)];
                     if (ctx.lineForm == null) { ctx.lineForm = form; ctx.lineSpecies = species; }
-                    const name = expand[species] ? ctx.fill(expand[species]) : species;
+                    const literal = ctx.person?.literalSpecies;
+                    // his own kind in the stand-in's place, without the stand-in's own marks (a hellhound roll)
+                    const tpl = literal && expand[species]?.startsWith(species) ? literal + expand[species].slice(species.length).replace(/^(?:\{[A-Za-z][\w-]*\})+/, '') : expand[species];
+                    const name = tpl ? ctx.fill(tpl) : literal || species;
                     return ctx.fill(format, { form, species: name });
                 };
                 break;
@@ -2167,10 +2191,27 @@ export function compileCast(cast) {
                 refs.get(key).add(def.weight);
                 const jitter = (rng, v) => 1 + (v || 0) * (2 * rng() - 1);
                 gens[key] = ctx => {
-                    const w = Number(String(gens[def.weight](ctx)).replace(/,/g, ''));
+                    let w = Number(String(gens[def.weight](ctx)).replace(/,/g, ''));
                     if (!(w > 0)) throw new Error(`${key}: weight roll "${w}" is not a number`);
-                    const rw = width(w) * jitter(ctx.rng, vary.width);
-                    const rl = length(w) * jitter(ctx.rng, vary.length);
+                    const jw = jitter(ctx.rng, vary.width), jl = jitter(ctx.rng, vary.length);
+                    const heightAt = x => Math.cbrt(x / def.density / (width(x) * jw * length(x) * jl));
+                    // A height the player asks for with no weight (1.27.0): the weight that body has at that
+                    // height, so "a 12 ft tall feral wolf" is 12 ft tall whatever the weight lists hold.
+                    const b = ctx.person?.bounds;
+                    if (b && ctx.lineDims == null && b.wMin == null && b.wMax == null && (b.hMin != null || b.hMax != null)) {
+                        const h0 = heightAt(w);
+                        const exact = b.hMin != null && b.hMax != null && b.hMax - b.hMin <= 1 / 6;
+                        const want = exact ? (b.hMin + b.hMax) / 2 : Math.min(b.hMax ?? Infinity, Math.max(b.hMin ?? 0, h0));
+                        if (Math.abs(want - h0) > 1 / 24) {
+                            let lo = 1, hi = 1e9;
+                            for (let i = 0; i < 80; i++) { const mid = Math.sqrt(lo * hi); if (heightAt(mid) < want) lo = mid; else hi = mid; }
+                            const step = hi >= 100000 ? 1000 : hi >= 1000 ? 50 : 1;
+                            const down = Math.max(step, Math.floor(hi / step) * step), up = Math.ceil(hi / step) * step;
+                            w = Math.abs(heightAt(up) - want) < Math.abs(heightAt(down) - want) ? up : down;
+                        }
+                    }
+                    const rw = width(w) * jw;
+                    const rl = length(w) * jl;
                     const h = Math.cbrt(w / def.density / (rw * rl));
                     if (ctx.lineDims == null) ctx.lineDims = { weight: w, height: h };
                     const out = { weight: commas(w), height: feetText(h), width: feetText(h * rw), length: feetText(h * rl) };

@@ -224,6 +224,12 @@ A detail about how a person stands with someone else ("dating the cheetah", "the
 species isn't his. When a line still names several species, none narrower than another, and his label
 names one of them, that one is his (1.22.2).
 
+The reader writes a name it is given as "named Sam", even when the label is already that name, so a cast's name pattern catches it and the row carries it (1.34.0).
+
+A kind the cast has no rows for (1.34.0) is still what he is. The reader writes each kind as "species: capybara"; when that names no species the cast knows, his row is rolled from a species of his form (so his size comes from the dice like anyone's) and printed under his own kind, "anthro capybara", with no stand-in's hellhound or cosmic cat roll, and his Breed nature line leaves its keywords to the narrator. A kind the cast knows still takes its own rows and keywords.
+
+A height asked for with no weight ("a 12 ft tall feral wolf", "16 ft at the shoulder") that none of the cast's fields catch is his height (1.34.0): a body worked out from a weight takes the weight that gives it that height, past the weight lists if it has to.
+
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the
 AI to write down details of its own: `requests.readDetails` is a phrase that joins the list of
