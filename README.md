@@ -327,6 +327,8 @@ Tier words in `requests.tiers` pick a tier; otherwise `tierRoll` rolls one, or t
 `rows` is used.
 
 
+A cast's rows can call themselves anything (1.29.0): the word before `{i}` in the first row template is the rows' label, so `"Newcomer {i} ({who}): ..."` rolls `Newcomer 1`, `Newcomer 2`, and a mismatch and the card's own character's sizing use it too. A label other than "Requested" keeps the story from reading a row as somebody's request.
+
 ## Closed-vocabulary requests (1.6.0)
 
 Casts opt in through `requests.tagFields`. Each key names an existing list or choose

@@ -1254,7 +1254,10 @@ function compileRequests(spec, defs, noteRefs) {
     }
 
     const roll = spec.tierRoll;
+    // what the rows call themselves ("Requested 1", "Newcomer 1"): the word before {i} in the first row template
+    const label = (String(spec.rows[firstTier]).match(/^\s*([^{}\s][^{}]*?)\s+\{i\}/) || [])[1] || 'Requested';
     return {
+        label,
         heading: spec.heading || '',
         rows: spec.rows,
         read,
@@ -2356,7 +2359,7 @@ export function compileCast(cast) {
                         out.push(row);
                     } catch (err) {
                         if (!(err instanceof RequestMismatchError)) throw err;
-                        out.push(`Requested ${n + 1} (${tier}): [MISMATCH - ${err.message} No row for this person this reply: nothing about him is rolled, so he has no name, numbers or card until a later reply's dice.]`);
+                        out.push(`${requests.label} ${n + 1} (${tier}): [MISMATCH - ${err.message} No row for this person this reply: nothing about him is rolled, so he has no name, numbers or card until a later reply's dice.]`);
                     } finally {
                         ctx.person = null;
                         ctx.lineTier = null;
@@ -2416,6 +2419,7 @@ export function compileCast(cast) {
         read: (message, player) => (requests ? requests.read(message, player) : []),
         readEach: (list, player) => (requests ? requests.readEach(list, player) : []),
         takesRequests: Boolean(requests),
+        requestLabel: requests ? requests.label : 'Requested',
         readDetails: typeof cast.requests?.readDetails === 'string' ? cast.requests.readDetails : '',
     };
 }
