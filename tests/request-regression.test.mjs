@@ -61,7 +61,7 @@ function fixture() {
 const cast=fixture();
 const compiled=compileCast(cast);
 const seeds=Array.from({length:32},(_,i)=>'regression-'+i);
-const requested = text => text.split('\n').filter(s=>/^Requested \d+ \(/.test(s));
+const requested = text => text.split('\n').filter(s=>/^(?:Requested|Newcomer) \d+ \(/.test(s));
 const field=(line,key)=>line.split(' | ').find(s=>s.startsWith(key+': '))?.slice(key.length+2);
 const roll=(c,message,seed='test',encounterPool='full')=>c.render(seededRandom(seed),{player:'Player'},{message,encounterPool});
 function checkRow(line, allowed, form) {
@@ -196,12 +196,12 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
         const magical=new Set(r.tagFields.major.aliases['something magical']);
         for(let seed=1;seed<=20;seed++){
             const out=base.render(seededRandom('four-dogs-'+seed),{player:'James'},{message:msg,encounterPool:'quiet'});
-            const rows=out.split('\n').filter(l=>/^Requested \d/.test(l));
+            const rows=out.split('\n').filter(l=>/^(?:Requested|Newcomer) \d/.test(l));
             assert.equal(rows.length,4,out.slice(0,400));
             rows.forEach((row,i)=>{
                 const f=k=>row.split(' | ').find(x=>x.startsWith(k+': '))?.slice(k.length+2);
                 assert.equal(f('Default').replace(/ (?:hellhound|cosmic cat)$/,''),['anthro Siberian husky','anthro Doberman','anthro Akita','anthro Samoyed'][i]);
-                assert.match(row,/^Requested \d \(student[;)]/);
+                assert.match(row,/^(?:Requested|Newcomer) \d \(student[;)]/);
                 const h=row.match(/Anthro: [\d,]+ lb, (\d+) ft(?: (\d+) in)? tall/);
                 assert.ok(h&&(+h[1]*12+ +(h[2]||0))>84,row.slice(0,200));
                 assert.match(f('Standing'),/freshman/);
@@ -690,9 +690,21 @@ test('request tiers can have any names, and the first one is the fallback',()=>{
     for(const seed of seeds){
         const rows=requested(c.render(seededRandom(seed),{},{message:'A gray wolf comes aboard. A red fox captain follows him.'}));
         assert.equal(rows.length,2);
-        assert.match(rows[0],/^Requested 1 \(crew\)/);
+        assert.match(rows[0],/^(?:Requested|Newcomer) 1 \(crew\)/);
         assert.match(rows[1],/^Requested 2 \(officer\)/);
     }
+});
+
+test('rows can call themselves something other than Requested',()=>{
+    const c=compileCast({format:'cast-generator/1',id:'newc',name:'Newcomers',
+        generators:{species:species({'red fox':{anthro:1},'gray wolf':{anthro:1,feral:1}}),name:list(['Example Person'])},
+        requests:{species:'species',maxPeople:4,people:['someone'],
+            rows:{person:'Newcomer {i} ({who}): Name: {name} | Default: {species}'}},
+        layout:['Dice',{requests:true}]});
+    assert.equal(c.requestLabel,'Newcomer');
+    const out=c.render(seededRandom('n1'),{},{requested:[{who:'the fox',text:'red fox; anthro'}]});
+    assert.match(out,/^Newcomer 1 \(the fox\): Name: Example Person/m);
+    assert.doesNotMatch(out,/Requested/);
 });
 
 test('a cast can word its own rank-up heading',()=>{
@@ -861,6 +873,24 @@ test('"taller than 90% of students" is measured against the tier\'s own rows, an
     const p=c.read('Two anthro wolf students. Both are bigger than most students.');
     assert.equal(p.length,2);
     for(const x of p)assert.deepEqual(x.bounds.pct,{hAbove:0.5,wAbove:0.5});
+});
+test('"as tall and as fat as an undergrad can get" and other limits roll the very top of that tier',()=>{
+    const {cfg}=sizedFixture(),c=compileCast(cfg);
+    for(const message of [
+        'An anthro wolf student, as tall and as fat of an anthro as a sophomore can get.',
+        'An anthro wolf student; as tall and as fat as an undergraduate can get.',
+        'An anthro wolf student who hits the limits for height and weight for undergraduates.',
+        'An anthro wolf student; max undergraduate height and weight.',
+        'An anthro wolf student; height and weight: student max.',
+        'An anthro wolf student, the tallest, fattest undergrad possible.',
+        'An anthro wolf student, as big as they come.',
+    ])for(const seed of seeds){const b=bodyOf(requested(roll(c,message,seed))[0]);assert.deepEqual(b,{w:12000,h:8},message)}
+    // one dimension alone: only that one is at the top
+    for(const seed of seeds){const b=bodyOf(requested(roll(c,'An anthro wolf student, as tall as possible.',seed))[0]);assert.equal(b.h,8)}
+    // a number after "maximum" is a bound, a word that names no population is not a limit, and comparisons are not limits
+    assert.equal(c.read('An anthro wolf student, as big as a house.')[0].bounds,undefined);
+    assert.equal(c.read('An anthro wolf student, maximum wolf size.')[0].bounds,undefined);
+    assert.notEqual(c.read('An anthro wolf student, maximum height 7 ft.')[0].bounds?.pct?.hAbove,1);
 });
 test('a cast\'s size words and "fatter than average" ask for more than the median',()=>{
     const {cfg}=sizedFixture();
@@ -1047,7 +1077,7 @@ test('a read request rolls one row per described person, whatever words the mess
             {who:'the stranger',text:''},
         ],seed,'Eugh, you guys stink. Five people including me.'));
         assert.equal(rows.length,3,rows.join('\n'));
-        assert.match(rows[0],/^Requested 1 \(student; roommate 1 of 3\)/);
+        assert.match(rows[0],/^(?:Requested|Newcomer) 1 \(student; roommate 1 of 3\)/);
         assert.match(field(rows[0],'Default'),/(rottweiler|Leonberger)$/);
         assert.match(rows[0],/Standing: freshman|freshman, age/);
         assert.match(field(rows[1],'Default'),/^feral (rottweiler|Leonberger)$/);
@@ -1129,7 +1159,7 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
             const rows=requested(rollRead(actual,[1,2,3,4].map(n=>({who:`roommate ${n} of 4`,text:line})),seed,'','quiet'));
             assert.equal(rows.length,4);
             for(const r of rows){
-                assert.match(r,/^Requested \d \(student; roommate \d of 4\)/);
+                assert.match(r,/^(?:Requested|Newcomer) \d \(student; roommate \d of 4\)/);
                 const body=r.match(/(Anthro|Feral): [\d,]+ lb, (\d+) ft(?: (\d+) in)?/);
                 assert.ok(body&&(+body[2]*12+ +(body[3]||0))>84,r.slice(0,300));
                 assert.ok(/Standing: freshman/.test(r),r.slice(0,300));
@@ -1172,8 +1202,8 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
         if(rawCast.generators.hhMireLight.marks)test('exported cast: a mire hellhound\'s oversized parts and plentiful output are in his measurements',()=>{
             for(const seed of seeds.slice(0,8)){
                 const rows=requested(rollRead(actual,[{who:'a',text:'anthro Samoyed; strong mire hellhound; 7 ft tall; 5400 lb'},{who:'b',text:'anthro Samoyed; strong fire hellhound; 7 ft tall; 5400 lb'}],seed,'','quiet'));
-                assert.match(field(rows[0],'Anthro'),/tongue /);
-                assert.ok(!/tongue /.test(field(rows[1],'Anthro')));
+                assert.match(field(rows[0],'Anthro'),rawCast.scale?/Scale: H\d+a\/W\d+a\+mire$/:/tongue /);
+                assert.ok(!/tongue |\+mire/.test(field(rows[1],'Anthro')));
                 assert.match(field(rows[0],'Hellhound'),/^\[mire hellhound/);
             }
         });
@@ -1203,7 +1233,7 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
                 assert.equal(field(r,'Default'),'feral cheetah cosmic cat',text);
                 assert.match(field(r,'Cosmic cat'),/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/,text);
                 assert.match(field(r,'Feral'),/^35,000 lb/,text);
-                assert.match(field(r,'Feral'),/sitting or lying on him covers all of him/,text);
+                assert.match(field(r,'Feral'),rawCast.scale?/; Scale: H\d+f\/W\d+f$/:/sitting or lying on him covers all of him/,text);
                 const kinks=field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'');
                 if(/diaper/.test(text)){assert.match(kinks,/diaper play$/,text);assert.equal(kinks.split(/, | and /).length,4,kinks)}
                 else assert.equal(kinks.split(/, | and /).length,3,kinks);
@@ -1339,7 +1369,7 @@ test('a read row keeps the reader\'s label for who he is',()=>{
     const cfg=fixture();
     for(const t of Object.keys(cfg.requests.rows))cfg.requests.rows[t]=cfg.requests.rows[t].replace('Requested {i} ('+t+')','Requested {i} ('+t+'; {who})');
     const rows=requested(rollRead(compileCast(cfg),[{who:'the Leonberger, 1 of 2',text:'feral; anthro or feral: feral'},{who:'the fox',text:'red fox'}],'w','','quiet'));
-    assert.match(rows[0],/^Requested 1 \(student; the Leonberger, 1 of 2\)/);
+    assert.match(rows[0],/^(?:Requested|Newcomer) 1 \(student; the Leonberger, 1 of 2\)/);
     assert.match(rows[1],/^Requested 2 \(student; the fox\)/);
     checkRow(rows[0],['Leonberger'],'feral');
 });
@@ -1383,4 +1413,30 @@ test('a detail about how he stands with someone else is not his species, and the
         // two species in the details, the label naming one: that one
         checkRow(requested(rollRead(c,[{who:'the arctic wolf',text:'feral; arctic wolf; red fox'}],seed,'','quiet'))[0],['arctic wolf'],'feral');
     }
+});
+
+test('a rank-up prints draw orders for new looks, powers and battle powers of the types in the message or the recent chat',()=>{
+    const c=compileCast({format:'cast-generator/1',id:'rank-draws',name:'Rank draws',
+        generators:{superImpactStrong:list(['3 traits']),breedDisplaceStrong:list(['partial']),
+            mireLooksLight:{type:'choose',count:1,items:{'a glossy nose':1,'glossy fur':1}},
+            mireLooksMaximum:{type:'choose',count:3,items:{'a glossy nose':1,'glossy fur':1,'eyes like':1},suffix:{'eyes like':' {metal}'}},
+            metal:list(['polished steel']),
+            firePowersLight:list(['lights candles']),firePowersMaximum:list(['lights candles','steps through fire'])},
+        rowResolution:{version:1,rankUp:{trigger:'\\branks? up\\b',tiers:['Strong'],draws:[
+            {label:'mire hellhound',match:'\\bmire hellhound',parts:{Looks:['mireLooksLight','mireLooksMaximum']}},
+            {label:'fire hellhound',match:'\\bfire hellhound',parts:{Powers:['firePowersLight','firePowersMaximum']},maximum:'full-body flame armor'}]}},
+        layout:['Dice']});
+    const r=(message,context='')=>c.render(seededRandom('d'),{},{message,context});
+    const named=r('The mire hellhound ranks up.');
+    const line=named.split('\n').find(l=>l.startsWith('Rank-up draw order, mire hellhound'));
+    assert.ok(line,named);
+    const looks=line.split('Looks: ')[1].split('; ');
+    assert.deepEqual([...looks].sort(),['a glossy nose','eyes like polished steel (Strong+)','glossy fur']);
+    assert.doesNotMatch(named,/fire hellhound —/);
+    const fromChat=r('Hasan ranks up.','Hellhound: [fire hellhound, ancestor from Hell');
+    assert.match(fromChat,/Rank-up draw order, fire hellhound — Powers: .*steps through fire \(Strong\+\).* \| At Maximum: full-body flame armor/);
+    assert.doesNotMatch(fromChat,/mire hellhound —/);
+    assert.doesNotMatch(r('Hasan ranks up.'),/Rank-up draw order/);
+    assert.throws(()=>compileCast({format:'cast-generator/1',id:'bad',generators:{},layout:['x'],
+        rowResolution:{version:1,rankUp:{trigger:'x',draws:[{label:'a',match:'a',parts:{Looks:['nope','nope']}}]}}}),/parts\.Looks/);
 });

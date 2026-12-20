@@ -2,13 +2,13 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Cast Generator for SillyTavern.
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
-import { compileCast, cryptoRandom } from './generator.js';
+import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
 import { readSystem, parseRead, readPrompt } from './read.js';
-import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine } from './card.js';
+import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, stripCards } from './card.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
-const DEFAULTS = { enabled: true, disabled: [], imported: [], activeId: '', labels: [], hidden: [], locks: {}, aiRead: true, readProfile: '' };
+const DEFAULTS = { enabled: true, disabled: [], imported: [], activeId: '', labels: [], hidden: [], locks: {}, aiRead: true, readProfile: '', cardBook: true };
 let busy = true;
 
 /** id -> { compiled, json, source: 'built-in' | 'imported', file?, path?, error? } */
@@ -28,6 +28,7 @@ let generationType;
 // The prompt event a generation started after, so a finished reply is matched with its own dice.
 let generationEvent = 0;
 function generationStarted(type, params, dryRun) {
+    preRolls.clear();
     if (!dryRun) {
         generationType = type;
         generationEvent = promptEventCount;
@@ -88,7 +89,9 @@ async function askToRead(message, type, cast) {
 
 // SillyTavern runs this before it builds the prompt, so the dice macro finds the reading ready.
 async function readRequests(chat, contextSize, abort, type) {
-    if (type === 'quiet' || type === 'impersonate') return;
+    if (type === 'quiet') return;
+    await cardsOutOfHistory(chat);
+    if (type === 'impersonate') return;
     const s = settings();
     const cast = casts.get(s.activeId);
     if (!s.enabled || !s.aiRead || !cast?.compiled.takesRequests || s.disabled.includes(s.activeId)) return;
@@ -127,6 +130,12 @@ function settings() {
 
 function save() {
     ctx().saveSettingsDebounced();
+}
+
+/** The last few messages, so a rank-up can tell which kind of hellhound or cosmic cat is in the scene. */
+function recentChatText(count = 8) {
+    const chat = ctx().chat || [];
+    return chat.slice(-count).filter(m => !m?.is_system).map(m => String(m?.mes || '')).join('\n');
 }
 
 /** The player's latest message: what the new people get fitted to. */
@@ -168,6 +177,41 @@ function encounterPool(message, cfg) {
     return 'full';
 }
 
+// The lorebook scan comes before the preset's macros, so the dice for a reply are rolled when the
+// scan reads them, kept, and handed to the preset's macro: lorebook entries keyed on a newcomer's
+// form or kind (feral, hellhound, ...) then fire in the same reply that brings him in. Only the
+// rows themselves and the scene sizes are scanned (not the dice's option lists); nothing of this
+// goes into the prompt by itself.
+const preRolls = new Map();
+const SCAN_KEY = 'castgen_scan';
+const castId = id => id === 'active' && !casts.has(id) ? settings().activeId : id;
+function rollForPrompt(id) {
+    const key = castId(id);
+    if (preRolls.has(key)) return preRolls.get(key);
+    return roll(id);
+}
+function scanText() {
+    if (readingNow) return '';
+    const key = castId('active');
+    if (!casts.has(key)) return '';
+    const text = roll('active');
+    preRolls.set(key, text);
+    const rows = text.split('\n').filter(l => /^[^:\n]{1,60}\d+(?: \([^)\n]*\))?: Name: /.test(l) || /^- [^:]+:/.test(l) || /^Card character /.test(l));
+    return rows.join('\n');
+}
+function registerScan() {
+    const c = ctx();
+    if (c.macros?.register && !inNew.has('\0scan')) {
+        c.macros.register('castscan', { category: 'random', description: 'Cast Generator: rolls the reply\'s dice for the lorebook scan.', handler: () => scanText() });
+        inNew.add('\0scan');
+    }
+    if (!c.powerUserSettings?.experimental_macro_engine && !inLegacy.has('\0scan')) {
+        c.registerMacro('castscan', () => scanText(), 'Cast Generator: rolls the reply\'s dice for the lorebook scan.');
+        inLegacy.add('\0scan');
+    }
+    if (typeof c.setExtensionPrompt === 'function') c.setExtensionPrompt(SCAN_KEY, '{{castscan}}', -1, 0, true);
+}
+
 function roll(id) {
     const s = settings();
     // Preserve the named macro of any older cast whose ID is active.
@@ -183,10 +227,14 @@ function roll(id) {
         const message = lastPlayerMessage();
         const mode = cast.json.adaptiveDice?.version === 1 ? encounterPool(message, cast.json.adaptiveDice) : 'full';
         const player = ctx().name1 || 'the player';
-        const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: requestedFor(message, cast) });
+        const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: requestedFor(message, cast), context: recentChatText() });
         attempt.suppressed = !rolled && mode === 'quiet';
         attempt.status = rolled ? 'generated' : attempt.suppressed ? 'suppressed (Encounter pool: quiet)' : 'empty result';
-        const text = [rolled, cardCharacterLine(cast, player)].filter(Boolean).join('\n\n');
+        const scene = cast.compiled.scale ? sceneScale(cast, player, rolled) : sceneSizes(cast, player);
+        let cardChar = cardCharacterLine(cast, player);
+        const cardName = cardChar.match(/^Card character (.+?) \(/)?.[1];
+        if (cardName && scene.toLowerCase().includes(`\n- ${cardName.toLowerCase()}:`)) cardChar = '';
+        const text = [rolled, cardChar, scene].filter(Boolean).join('\n\n');
         attempt.text = text;
         const list = recentRolls.get(id) ?? [];
         list.push(text);
@@ -197,6 +245,71 @@ function roll(id) {
         attempt.status = 'generator error';
         attempt.error = e?.message ?? String(e);
         console.error(`[Cast Generator] ${id} failed to roll`, e);
+        return '';
+    }
+}
+
+// The Scale table rows this reply needs (cast option scale): one row for each H and W code of the
+// people on the last state block's Present line (from their kept rows) and of this reply's Newcomer
+// rows, each row once, with who it is for. Background rows carry their codes; their rows come once
+// they are in the scene.
+function sceneScale(cast, player, rolled) {
+    try {
+        const scale = cast.compiled.scale;
+        const kept = keptRows();
+        const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
+        const codeOf = line => { const m = String(line || '').match(/Scale: (H\d+[af])\/(W\d+[af])((?:\+\w+)*)/); return m ? [m[1], m[2], ...m[3].split('+').filter(Boolean).map(x => '+' + x)] : null; };
+        const who = new Map();
+        const add = (codes, name) => { for (const c of codes || []) { if (!who.has(c)) who.set(c, []); if (!who.get(c).includes(name)) who.get(c).push(name); } };
+        for (const { name } of presentPeople(sceneState(generationType), player)) {
+            const k = Object.keys(kept).find(n => same(n, name));
+            if (k) add(codeOf(kept[k]), name);
+        }
+        const label = cast.compiled.requestLabel || 'Requested';
+        for (const line of String(rolled || '').split('\n')) {
+            const m = line.match(new RegExp(`^(${label} \\d+)\\b`));
+            if (m) add(codeOf(line), m[1]);
+        }
+        const c = ctx(), ch = !c.groupId && c.characterId != null ? c.characters?.[c.characterId] : null;
+        if (ch) {
+            const d = ch.data || {};
+            const size = cardSize([ch.personality, ch.description, d.personality, d.description].filter(Boolean).join('\n'), ch.name);
+            if (size?.inches) add(scaleCode(scale, size.inches / 12 / (cast.json.player?.height || 5), size.lb / (cast.json.player?.weight || 100), size.form === 'feral' ? 'f' : 'a').split('/'), size.name);
+        }
+        if (!who.size) return '';
+        const rank = c => c[0] === 'H' ? 0 : c[0] === 'W' ? 1 : 2;
+        const order = [...who.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+        const lines = order.map(code => scaleRows(scale, [code])[0]?.replace(/^(\S+ \([^)]*\)):/, `$1 for ${who.get(code).join(', ')}:`)).filter(Boolean);
+        return `[SCALE ROWS: next to ${player}, for the people here and the newcomers]\n${lines.join('\n')}`;
+    } catch (e) {
+        console.error('[Cast Generator] scale rows failed', e);
+        return '';
+    }
+}
+
+// One size line for each person in the scene (cast option sceneSizes): from his kept row, a list kept
+// from an earlier reply, or the size in his state heading. Worked-out lists are cached by heading.
+const sizeCache = new Map();
+function sceneSizes(cast, player) {
+    try {
+        if (!cast?.compiled.sceneSizes) return '';
+        const cfg = cast.json.card || {};
+        const kept = keptRows();
+        const lists = keptLists();
+        const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
+        return sceneSizeBlock(sceneState(generationType), player, (name, heading) => {
+            const k = Object.keys(kept).find(n => same(n, name));
+            const fromRow = k && rowNextTo(rowFromLine(kept[k]), cfg, player);
+            if (fromRow) return fromRow;
+            const key = [cast.compiled.id, player, name, heading.replace(/^[^(]*/, '')].join('|');
+            if (!sizeCache.has(key)) sizeCache.set(key, sizeNextTo(cast.compiled, heading, name, player));
+            const fromSize = sizeCache.get(key);
+            if (fromSize) return fromSize;
+            const l = Object.keys(lists).find(n => same(n, name));
+            return l ? lists[l] : null;
+        });
+    } catch (e) {
+        console.error('[Cast Generator] scene sizes failed', e);
         return '';
     }
 }
@@ -235,11 +348,11 @@ function registerMacro(id) {
     const name = `castdice-${id}`;
     const description = `Cast Generator: a fresh dice block from the "${id}" cast.`;
     if (c.macros?.register && !inNew.has(id)) {
-        c.macros.register(name, { category: 'random', description, handler: () => roll(id) });
+        c.macros.register(name, { category: 'random', description, handler: () => rollForPrompt(id) });
         inNew.add(id);
     }
     if (!c.powerUserSettings?.experimental_macro_engine && !inLegacy.has(id)) {
-        c.registerMacro(name, () => roll(id), description);
+        c.registerMacro(name, () => rollForPrompt(id), description);
         inLegacy.add(id);
     }
 }
@@ -341,6 +454,15 @@ function keptLists() {
     return meta[MODULE].lists;
 }
 
+// Names of everyone a reply has given a card, so his state entry leaves out the list his card holds.
+function keptCarded() {
+    const meta = ctx().chatMetadata;
+    if (!meta || typeof meta !== 'object') return [];
+    meta[MODULE] ??= {};
+    if (!Array.isArray(meta[MODULE].carded)) meta[MODULE].carded = [];
+    return meta[MODULE].carded;
+}
+
 async function cardsReceived(id, type) {
     try {
         if (type === 'impersonate' || type === 'first_message' || type === 'command') return;
@@ -363,23 +485,25 @@ async function cardsReceived(id, type) {
         }
         const names = Object.keys(kept);
         for (const n of names.slice(0, Math.max(0, names.length - KEPT_ROWS))) delete kept[n];
-        // Next to lines in the state block: from his card or his row; for someone with no row, from the
-        // size in his state heading; otherwise the last whole list on record.
+        // Next to lines in the state block: left out for anyone with a card or a row (his card holds his
+        // list); for someone with neither, from the size in his state heading, or the last whole list on record.
         const player = c.name1 || 'the player';
         const lists = keptLists();
+        const cards = keptCarded();
         for (const [name, list] of Object.entries(cardNextTos(text, player))) {
             delete lists[name];
             lists[name] = list;
+            if (!cards.includes(name)) cards.push(name);
         }
+        if (cards.length > KEPT_ROWS * 4) cards.splice(0, cards.length - KEPT_ROWS * 4);
         const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
+        // Someone with a card (rolled by the dice, or carded in a reply) has his list on that card, which
+        // MemoryBooks keeps: the state block leaves his Next to line out instead of repeating it.
+        const carded = name => Object.keys(kept).some(n => same(n, name)) || cards.some(n => same(n, name));
         const lookup = (name, value, heading) => {
+            if (cast.compiled.sceneSizes || cast.compiled.scale || carded(name)) return false;
             const listed = Object.keys(lists).find(n => same(n, name));
-            const keptName = Object.keys(kept).find(n => same(n, name));
-            if (keptName) {
-                if (listed) return lists[listed];
-                const fromRow = rowNextTo(rowFromLine(kept[keptName]), cfg, player);
-                if (fromRow) return fromRow;
-            } else {
+            {
                 const fromSize = sizeNextTo(cast.compiled, heading, name, player);
                 if (fromSize) return fromSize;
                 if (listed) return lists[listed];
@@ -411,9 +535,86 @@ async function cardsReceived(id, type) {
             toastr.warning(`A card in this reply names the row "${ref}", which isn't in this reply's dice or a row kept from an earlier one, so it was left as the narrator wrote it.`, 'Cast Generator');
         }
         if (filled.length) console.debug('[Cast Generator] filled in cards for', filled.join(', '));
+        if (s.cardBook) await storeCards(text);
         if (nextTo.filled.length) console.debug('[Cast Generator] carried Next to lists for', nextTo.filled.join(', '));
     } catch (e) {
         console.error('[Cast Generator] filling in cards failed', e);
+    }
+}
+
+// Reply text is sent again on every later turn, so with cards kept in the chat's lorebook the full
+// cards are taken out of the history the prompt is built from (the chat itself keeps them): each one
+// comes back from the lorebook when its man is mentioned. Cards from before the lorebook was on are
+// saved to it first, and if saving fails, the history keeps its cards.
+let storedKey = '';
+async function cardsOutOfHistory(chat) {
+    try {
+        if (!settings().cardBook || !Array.isArray(chat)) return;
+        const withCards = chat.map((m, i) => [i, m]).filter(([, m]) => !m?.is_user && /<npc>/i.test(String(m?.mes || '')) && cardTexts(m.mes).length);
+        if (!withCards.length) return;
+        const all = withCards.map(([, m]) => m.mes).join('\n');
+        const key = cardTexts(all).map(c => c.name + ':' + c.body.length).join('|');
+        if (key !== storedKey) {
+            if (!await storeCards(all)) return;
+            storedKey = key;
+        }
+        for (const [i, m] of withCards) chat[i] = { ...m, mes: stripCards(m.mes) };
+    } catch (e) {
+        console.error('[Cast Generator] taking cards out of the history failed', e);
+    }
+}
+
+// Each card a reply writes is kept as its own entry in the chat's lorebook, keyed on his name, so it
+// comes back only when he is mentioned, and brings in the lore keyed on what it says of him. The chat's bound lorebook is used (MemoryBooks' included);
+// a chat with none gets one, bound to it. An entry already made for him is updated in place.
+const ENTRY_DEFAULTS = {
+    keysecondary: [], constant: false, vectorized: false, selective: true, selectiveLogic: 0, addMemo: true,
+    order: 100, position: 0, disable: false, ignoreBudget: false, excludeRecursion: false, preventRecursion: false,
+    matchPersonaDescription: false, matchCharacterDescription: false, matchCharacterPersonality: false,
+    matchCharacterDepthPrompt: false, matchScenario: false, matchCreatorNotes: false, delayUntilRecursion: 0,
+    probability: 100, useProbability: true, depth: 4, outletName: '', group: '', groupOverride: false, groupWeight: 100,
+    scanDepth: null, caseSensitive: null, matchWholeWords: true, useGroupScoring: null, automationId: '', role: 0,
+    sticky: null, cooldown: null, delay: null, characterFilterNames: [], characterFilterTags: [], characterFilterExclude: false, triggers: [],
+};
+async function storeCards(text) {
+    try {
+        const c = ctx();
+        const cards = cardTexts(text);
+        if (!cards.length || typeof c.loadWorldInfo !== 'function' || typeof c.saveWorldInfo !== 'function' || !c.chatMetadata) return false;
+        let book = c.chatMetadata.world_info;
+        let data = book ? await c.loadWorldInfo(book) : null;
+        if (!book || !data) {
+            const chatId = (typeof c.getCurrentChatId === 'function' ? c.getCurrentChatId() : c.chatId) || 'chat';
+            book = `Cast cards - ${String(chatId).replace(/[\\/:*?"<>|]+/g, ' ').trim()}`;
+            data = (c.getWorldInfoNames?.() || []).includes(book) ? await c.loadWorldInfo(book) : null;
+            data ??= { entries: {} };
+            c.chatMetadata.world_info = book;
+            await c.saveMetadata?.();
+        }
+        data.entries ??= {};
+        for (const { name, body } of cards) {
+            const comment = `Cast Generator card: ${name}`;
+            let entry = Object.values(data.entries).find(e => e?.comment === comment);
+            if (!entry) {
+                const used = new Set(Object.keys(data.entries).map(Number));
+                let uid = 0;
+                while (used.has(uid)) uid++;
+                entry = data.entries[uid] = { uid, ...structuredClone(ENTRY_DEFAULTS), comment };
+            }
+            const first = name.split(/\s+/)[0];
+            entry.key = [...new Set([name, ...(first.length > 2 ? [first] : [])])];
+            entry.content = `[Character card: ${name}]\n${body}`;
+            // His card's words (his species, hellhound, cosmic cat...) bring in the lore entries keyed on them,
+            // now that state headings carry names alone.
+            entry.preventRecursion = false;
+        }
+        await c.saveWorldInfo(book, data, true);
+        await c.updateWorldInfoList?.();
+        c.reloadWorldInfoEditor?.(book, false);
+        return true;
+    } catch (e) {
+        console.error('[Cast Generator] keeping cards in the lorebook failed', e);
+        return false;
     }
 }
 
@@ -440,6 +641,7 @@ function registerGeometry() {
 function registerAll() {
     for (const id of casts.keys()) registerMacro(id);
     registerMacro('active');
+    registerScan();
     registerGeometry();
 }
 
@@ -736,7 +938,7 @@ function drawList() {
                 save();
                 drawList();
             }),
-            button('Preview', 'fa-dice', () => show(`${name}: preview roll (not sent)`, cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message: lastPlayerMessage(), requested: requestedFor(lastPlayerMessage(), cast) }))),
+            button('Preview', 'fa-dice', () => show(`${name}: preview roll (not sent)`, cast.compiled.render(cryptoRandom, { player: ctx().name1 || 'the player' }, { message: lastPlayerMessage(), requested: requestedFor(lastPlayerMessage(), cast), context: recentChatText() }))),
             button('Last roll', 'fa-clock-rotate-left', () => show(`${name}: roll diagnostics`, rollReport(id))),
             button('Export', 'fa-file-export', () => download(`${id}.json`, JSON.stringify({ ...cast.json, name }, null, 1))),
         ];
@@ -911,6 +1113,7 @@ function drawPanel() {
         <i class="castgen-copy fa-solid fa-copy" id="castgen_active_macro" role="button" tabindex="0" title="Copy {{castdice-active}} to paste into a preset"></i></div>
       <div class="castgen-status" id="castgen_status"></div>
       <label class="checkbox_label" title="Before each reply the AI reads your message for the new characters it asks for, and the dice roll a Requested row for each of them. Off: the dice match words in your message instead."><input type="checkbox" id="castgen_airead"> <span>AI reads requests</span></label>
+      <label class="checkbox_label" title="Each character card a reply writes goes into this chat's lorebook as an entry of its own, keyed on his name, so it comes back only when he is mentioned. Uses the chat's bound lorebook, or makes one and binds it."><input type="checkbox" id="castgen_cardbook"> <span>Keep cards in the chat's lorebook</span></label>
       <div class="castgen-readwith"><label for="castgen_readprofile"><small>Read with</small></label>
       <select id="castgen_readprofile" class="text_pole" title="A Connection Manager profile for a fast, cheap model is enough for this; the current connection works too."></select></div>
       <div class="castgen-lock" id="castgen_lock"></div>
@@ -943,6 +1146,12 @@ function drawPanel() {
         s.aiRead = aiRead.checked;
         save();
         drawStatus();
+    });
+    const cardBook = document.getElementById('castgen_cardbook');
+    cardBook.checked = s.cardBook;
+    cardBook.addEventListener('change', () => {
+        s.cardBook = cardBook.checked;
+        save();
     });
     const readProfile = document.getElementById('castgen_readprofile');
     drawProfiles();

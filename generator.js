@@ -274,6 +274,33 @@ const PERCENT_TEXT = new RegExp(`${COMPARE_LEAD}(?:(?:>|over|more\\s+than|about|
 const SHARE_TEXT = new RegExp(`${COMPARE_LEAD}((?:the\\s+)?(?:average|usual|norm|typical)|most|almost\\s+(?:all|every(?:one|body)?)|nearly\\s+(?:all|every(?:one|body)?)|virtually\\s+(?:all|every(?:one|body)?)|(?:every|any)(?:one|body)\\s+else|all\\s+(?:the\\s+)?others?|everyone|everybody)(?:\\s+(?:of\\s+)?(?:the\\s+)?(?:other\\s+)?([\\w'’-]+))?`, 'gi');
 // "weighs >90% more than the average for his breed": read as above 90% of his breed
 const PERCENT_MORE = new RegExp(`\\b(weighs?|weighing|stands?|is|he['’]s)?\\s*(?:(?:>|over|more\\s+than|at\\s+least|about|around|~)\\s*)?(\\d{1,2}(?:\\.\\d+)?)\\s*(?:%|percent|per\\s+cent)\\s+(more|heavier|fatter|bigger|larger|taller|bulkier)\\s+than\\s+(?:the\\s+)?(?:average|norm|typical|usual)(?:\\s+(?:for|of|in)\\s+(?:(?:the|their|his|its|her|all|an?)\\s+)*([\\w'’-]+))?`, 'gi');
+// "as tall and as fat as an undergrad can get", "hit the limits for height and weight for
+// undergraduates", "the biggest possible", "maximum size": the very top of that population,
+// height, weight or both (pct 1, the largest size its rows reach).
+const LIMIT_DIM = '(tall|fat|heavy|big|large|huge|massive|wide|height|weight|size)';
+const LIMIT_DIMS = `${LIMIT_DIM}(?:\\s*(?:,|and|&|\\/)\\s*(?:as\\s+)?${LIMIT_DIM})?`;
+const LIMIT_WHO = "(?:(?:a|an|any|the|my|our)\\s+)?((?:[\\w'’-]+\\s+){0,2}?)";
+const LIMIT_TEXTS = [
+    // "as tall and as fat (of an anthro) as a sophomore can get", "as big as they come", "as fat as possible"
+    new RegExp(`(?<![\\w'’-])as\\s+${LIMIT_DIMS}(?:\\s+(?:of|for)\\s+an?\\s+[\\w'’-]+)?\\s+as\\s+(?:possible|(?:it|they)\\s+(?:gets?|comes?)|${LIMIT_WHO}(?:can|could|will|is\\s+able\\s+to|are\\s+able\\s+to)\\s+(?:ever\\s+)?(?:get|be|go|grow|come)|(?:an?\\s+)?([\\w'’-]+)\\s+(?:gets?|comes?))(?![\\w'’-])`, 'gi'),
+    // "hits the limits for height and weight for undergraduates", "maxes out his height", "at the top of the range for size"
+    new RegExp(`(?<![\\w'’-])(?:hits?|hitting|at|reach(?:es|ing)?|push(?:es|ing)?|max(?:es|ed|ing)?\\s+out)\\s+(?:the\\s+|his\\s+)?(?:very\\s+)?(?:upper\\s+|top\\s+)?(?:limits?|max(?:imums?)?|top|caps?|ceilings?)(?:\\s+of\\s+the\\s+range)?(?:\\s+(?:for|of|on|in))?\\s+(?:(?:his|the|their|both)\\s+)?${LIMIT_DIMS}(?:\\s+(?:for|of|among|in)\\s+(?:all\\s+)?(?:the\\s+)?(?:an?\\s+)?([\\w'’-]+))?`, 'gi'),
+    // "maximum height and weight for an undergrad", "max size"; a number after it is a bound of its own
+    new RegExp(`(?<![\\w'’-])(?:max(?:imum)?|maxed[- ]out|top|upper[- ]limit|highest\\s+possible)\\s+(?:(?<mid>[\\w'’-]+)\\s+)?${LIMIT_DIMS}(?!\\s*(?:of\\s+|:\\s*|is\\s+|=\\s*)?(?:about\\s+|around\\s+)?\\d)(?:\\s+(?:for|of|among)\\s+(?:all\\s+)?(?:the\\s+)?(?:an?\\s+)?([\\w'’-]+))?`, 'gi'),
+    // "the tallest, fattest undergrad possible", "the biggest possible", "the fattest a sophomore can be"
+    // "height and weight: undergrad max", "size: maximum"
+    new RegExp(`(?<![\\w'’-])${LIMIT_DIMS}\\s*[:=–—-]\\s*(?:the\\s+)?(?:(?<mid>[\\w'’-]+)\\s+)?(?:max(?:imum)?|limit|cap|top)(?![\\w'’-])`, 'gi'),
+    new RegExp(`(?<![\\w'’-])(tallest|fattest|heaviest|biggest|largest|widest)(?:\\s*(?:,|and|&)\\s*(tallest|fattest|heaviest|biggest|largest|widest))?\\s+(?:([\\w'’-]+)\\s+)?(?:possible|imaginable|there\\s+is|(?:a|an)\\s+([\\w'’-]+)\\s+(?:can|could)\\s+(?:get|be))(?![\\w'’-])`, 'gi'),
+];
+const limitPct = dims => {
+    const pct = {};
+    for (const d of dims.filter(Boolean).map(d => d.toLowerCase())) {
+        if (/^(?:tall|tallest|height)$/.test(d)) pct.hAbove = 1;
+        else if (/^(?:fat|fattest|heavy|heaviest|weight|wide|widest)$/.test(d)) pct.wAbove = 1;
+        else { pct.hAbove = 1; pct.wAbove = 1; }
+    }
+    return pct;
+};
 const SHARE_WORDS = [[/^(?:most|(?:the\s+)?(?:average|usual|norm|typical))$/i, 0.5], [/^(?:almost|nearly|virtually)\s/i, 0.9], [/./, 0.99]];
 
 const cloneBounds = b => b && { ...b, pct: { ...(b.pct || {}) } };
@@ -375,6 +402,17 @@ function findBounds(sentence, populationOf, words = []) {
     for (const m of sentence.matchAll(SHARE_TEXT)) {
         const p = SHARE_WORDS.find(([re]) => re.test(m[3]))[1];
         out.push({ start: m.index, end: m.index + m[0].length, bounds: { pct: share(p, [m[1], m[2]]), population: populationOf(m[4]) } });
+    }
+    for (const re of LIMIT_TEXTS) {
+        for (const m of sentence.matchAll(re)) {
+            const dims = m.slice(1, 3), words = m.slice(3).filter(Boolean).join(' ').trim().split(/\s+/);
+            const popOf = w => populationOf(w) || populationOf(w + 's');
+            // "maximum undergrad height" names whose maximum; "maximum hellhound size" is a tier and a size, not a limit
+            if (m.groups?.mid && !popOf(m.groups.mid)) continue;
+            // whoever "can get" there: "a sophomore", "undergraduates"; a word that names no population is his own tier
+            const population = words.map(popOf).find(Boolean) || null;
+            out.push({ start: m.index, end: m.index + m[0].length, bounds: { pct: limitPct(dims), population } });
+        }
     }
     return out;
 }
@@ -1273,7 +1311,10 @@ function compileRequests(spec, defs, noteRefs) {
     }
 
     const roll = spec.tierRoll;
+    // what the rows call themselves ("Requested 1", "Newcomer 1"): the word before {i} in the first row template
+    const label = (String(spec.rows[firstTier]).match(/^\s*([^{}\s][^{}]*?)\s+\{i\}/) || [])[1] || 'Requested';
     return {
+        label,
         heading: spec.heading || '',
         rows: spec.rows,
         read,
@@ -1440,6 +1481,28 @@ function resolveCharacterFields(line, person, tier, config, rng) {
     return result.join(' | ');
 }
 
+// Scale codes (cast option scale): a body's height and weight against the player's, as the bands of
+// the cast's Scale table. H is his height (a feral's at the shoulder) over the player's, W his
+// weight over the player's; each band starts at its edge, and the letter is the form (a or f).
+export function scaleCode(scale, hRatio, wRatio, form) {
+    const band = (edges, r) => 1 + (edges || []).filter(e => r >= e).length;
+    return `H${band(scale.H, hRatio)}${form}/W${band(scale.W, wRatio)}${form}`;
+}
+
+/** The Scale table rows for a set of codes ("H4a", "W6f"): each code's own row, or the nearest band's. */
+export function scaleRows(scale, codes) {
+    const rows = scale?.rows || {};
+    const out = [];
+    for (const code of codes) {
+        const m = /^([HW])(\d+)([af])$/.exec(code);
+        if (!m) { if (rows[code] && !out.includes(rows[code])) out.push(rows[code]); continue; }
+        let row = rows[code];
+        for (let d = 1; !row && d < 9; d++) row = rows[`${m[1]}${+m[2] - d}${m[3]}`] || rows[`${m[1]}${+m[2] + d}${m[3]}`];
+        if (row && !out.includes(row)) out.push(row);
+    }
+    return out;
+}
+
 export function compileCast(cast) {
     if (!cast || typeof cast !== 'object') throw new Error('Cast file is not an object');
     if (cast.format !== FORMAT) throw new Error(`Cast file format must be "${FORMAT}"`);
@@ -1595,6 +1658,14 @@ export function compileCast(cast) {
         }
         return sizeTables.get(id)[form] || null;
     }
+    // The largest height and weight a tier's rows can reach in a form.
+    const limitOf = (tier, form) => {
+        const tpl = requests?.rows?.[tier];
+        if (!tpl || !form) return null;
+        const r = reachOfTemplate(tpl, { forms: new Set([form]) });
+        const box = r && (r[form] || r['*']);
+        return box && (box.hMax != null || box.wMax != null) ? box : null;
+    };
     const quantile = (sorted, p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(p * (sorted.length - 1) + 1e-9)))] : null;
     function boundsFor(person, form, tier, species) {
         const b = person.bounds;
@@ -1606,13 +1677,20 @@ export function compileCast(cast) {
             const t = b.population === '#species'
                 ? (species || only) && sizeTable(person.tier || tier, form, species || only)
                 : sizeTable(b.population || tier, form);
+            // the top itself ("as tall as an undergrad can get") is the most that tier's rows can reach, not a sample's
+            const top = (pct.hAbove >= 1 || pct.wAbove >= 1) && b.population !== '#species' ? limitOf(b.population || tier, form) : null;
+            if (top) {
+                if (pct.hAbove >= 1 && top.hMax != null) { out.hMin = out.hMin == null ? top.hMax : Math.max(out.hMin, top.hMax); }
+                if (pct.wAbove >= 1 && top.wMax != null) { out.wMin = out.wMin == null ? top.wMax : Math.max(out.wMin, top.wMax); }
+            }
             if (t) {
                 const up = (k, v) => { if (v != null) out[k] = out[k] == null ? v : Math.max(out[k], v); };
                 const down = (k, v) => { if (v != null) out[k] = out[k] == null ? v : Math.min(out[k], v); };
                 // strictly past the share named: half an inch or a pound beyond it
-                if (pct.hAbove != null && t.h.length) up('hMin', quantile(t.h, pct.hAbove) + 1 / 24);
+                // a share of 1 is the top itself: as tall or heavy as anyone there gets
+                if (pct.hAbove != null && t.h.length) up('hMin', quantile(t.h, pct.hAbove) + (pct.hAbove >= 1 ? 0 : 1 / 24));
                 if (pct.hBelow != null && t.h.length) down('hMax', quantile(t.h, pct.hBelow) - 1 / 24);
-                if (pct.wAbove != null && t.w.length) up('wMin', quantile(t.w, pct.wAbove) + 1);
+                if (pct.wAbove != null && t.w.length) up('wMin', quantile(t.w, pct.wAbove) + (pct.wAbove >= 1 ? 0 : 1));
                 if (pct.wBelow != null && t.w.length) down('wMax', quantile(t.w, pct.wBelow) - 1);
             }
         }
@@ -2016,8 +2094,14 @@ export function compileCast(cast) {
                 // The player's volume in cubic feet: from player.weight if given, otherwise from his height.
                 const playerVolume = cast.player?.weight > 0 ? cast.player.weight / 62.4 : 0.016 * playerHeight ** 3;
                 const plural = text => text.replace(/^(\w+?)s\b/, '$1');
+                const scaleForm = fits && fitParts.some(p => p.takes === 'along') ? 'f' : 'a';
                 const fitText = (ctx, dims) => {
-                    if (!fits) return '';
+                    if (fits && cast.scale) {
+                        // A mark that changes his measurements (a mire hellhound's) rides on the code; its own Scale row says how.
+                        const marked = [...(ctx.lineMarks || [])].filter(m => fitParts.some(p => p.when === m || p.scale?.[m]));
+                        return `; Scale: ${scaleCode(cast.scale, dims.height / playerHeight, dims.weight / (cast.player?.weight || 100), scaleForm)}${marked.map(m => '+' + m).join('')}`;
+                    }
+                    if (!fits || ctx.noFits) return '';
                     const you = playerHeight;
                     const name = ctx.fill('{player}');
                     const marks = ctx.lineMarks || new Set();
@@ -2260,6 +2344,23 @@ export function compileCast(cast) {
 
     const rankUpCfg = cast.rowResolution?.rankUp;
     const rankUpRe = rankUpCfg?.trigger ? new RegExp(rankUpCfg.trigger, 'i') : null;
+    // rankUp.draws: for each hellhound type or cosmic cat subtype, the pools a rank-up draws new
+    // looks, powers and battle powers from. Each part names [grounded generator, full generator];
+    // a rank-up prints the full pool in a shuffled order, marking what only opens from Strong up.
+    const rankUpDraws = (rankUpCfg?.draws || []).map((d, n) => {
+        const path = `rowResolution.rankUp.draws[${n}]`;
+        if (!d || typeof d.label !== 'string' || typeof d.match !== 'string') fail(path, 'needs a label and a match');
+        let re;
+        try { re = new RegExp(d.match, 'i'); } catch { fail(path, 'match is not a valid regular expression'); }
+        const parts = Object.entries(d.parts || {}).map(([name, pair]) => {
+            if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(k => defs[k] && ['choose', 'list'].includes(defs[k].type)))
+                fail(path, `parts.${name} must name a grounded and a full choose or list generator`);
+            const itemsOf = k => Array.isArray(defs[k].items) ? defs[k].items : Object.keys(defs[k].items);
+            return { name, low: new Set(itemsOf(pair[0])), full: itemsOf(pair[1]), suffix: defs[pair[1]].suffix || {} };
+        });
+        if (!parts.length) fail(path, 'needs at least one part');
+        return { label: d.label, re, parts, maximum: typeof d.maximum === 'string' ? d.maximum : '' };
+    });
 
     // The state one render works in: what has been used, what this line has rolled once, and
     // (for size bounds) the form and size this line's body came out at.
@@ -2316,7 +2417,7 @@ export function compileCast(cast) {
 
     // requested: the people the AI read the message as asking for ({who, text} each). Given, it
     // replaces reading the message by its words, and an empty list means nobody was asked for.
-    function render(rng = cryptoRandom, vars = {}, { message = '', encounterPool = 'full', requested = null } = {}) {
+    function render(rng = cryptoRandom, vars = {}, { message = '', encounterPool = 'full', requested = null, context = '' } = {}) {
         const asked = !requests ? [] : Array.isArray(requested) ? requests.readEach(requested, vars.player)
             : message ? requests.read(message, vars.player) : [];
         const wantRankUp = Boolean(rankUpRe && message && rankUpRe.test(message));
@@ -2380,7 +2481,7 @@ export function compileCast(cast) {
                         out.push(row);
                     } catch (err) {
                         if (!(err instanceof RequestMismatchError)) throw err;
-                        out.push(`Requested ${n + 1} (${tier}): [MISMATCH - ${err.message} No row for this person this reply: nothing about him is rolled, so he has no name, numbers or card until a later reply's dice.]`);
+                        out.push(`${requests.label} ${n + 1} (${tier}): [MISMATCH - ${err.message} No row for this person this reply: nothing about him is rolled, so he has no name, numbers or card until a later reply's dice.]`);
                     } finally {
                         ctx.person = null;
                         ctx.lineTier = null;
@@ -2389,11 +2490,16 @@ export function compileCast(cast) {
                 continue;
             }
             const parts = [];
-            for (let i = 1; i <= item.repeat; i++) {
-                ctx.newLine();
-                const line = ctx.fill(item.item, { i, ordinal: ordinal(i) });
-                parts.push(resolveCharacterFields(line, null, null, cast.rowResolution, rng));
-            }
+            // With scene sizes on, ordinary rows carry their size alone: whoever steps out of them gets his
+            // comparisons from the scene's size lines once he is in the scene.
+            ctx.noFits = Boolean(cast.sceneSizes);
+            try {
+                for (let i = 1; i <= item.repeat; i++) {
+                    ctx.newLine();
+                    const line = ctx.fill(item.item, { i, ordinal: ordinal(i) });
+                    parts.push(resolveCharacterFields(line, null, null, cast.rowResolution, rng));
+                }
+            } finally { ctx.noFits = false; }
             out.push(ctx.fill(item.prefix || '') + parts.join(item.join ?? '\n') + ctx.fill(item.suffix || ''));
         }
         if (wantRankUp) {
@@ -2418,6 +2524,15 @@ export function compileCast(cast) {
             );
             out.push('New-tier rolls: ' + tierRolls.join(' | '));
             if (traitOrders) out.push('Shuffled alignment keyword draw order: ' + traitOrders);
+            // Draw orders for the types the message names, else for those in the recent chat.
+            const named = rankUpDraws.filter(d => d.re.test(message));
+            const drawFor = named.length ? named : rankUpDraws.filter(d => context && d.re.test(context));
+            for (const d of drawFor) {
+                ctx.newItem();
+                const parts = d.parts.map(p => p.name + ': ' + shuffle(p.full).map(item =>
+                    item + (p.suffix[item] ? ctx.fill(p.suffix[item]) : '') + (p.low.has(item) ? '' : ' (Strong+)')).join('; '));
+                out.push(`Rank-up draw order, ${d.label} — ${parts.join(' | ')}` + (d.maximum ? ` | At Maximum: ${d.maximum}` : ''));
+            }
         }
         return out.join('\n').split('\n').map(line => augmentStandingRow(line, cast.geometry)).join('\n');
     }
@@ -2431,6 +2546,9 @@ export function compileCast(cast) {
         read: (message, player) => (requests ? requests.read(message, player) : []),
         readEach: (list, player) => (requests ? requests.readEach(list, player) : []),
         takesRequests: Boolean(requests),
+        sceneSizes: Boolean(cast.sceneSizes),
+        scale: cast.scale && typeof cast.scale === 'object' ? cast.scale : null,
+        requestLabel: requests ? requests.label : 'Requested',
         readDetails: typeof cast.requests?.readDetails === 'string' ? cast.requests.readDetails : '',
     };
 }

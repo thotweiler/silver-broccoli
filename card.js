@@ -107,6 +107,19 @@ function bodyOf(row, cfg, standing) {
     return any ? row.fields.get(any) : undefined;
 }
 
+// With rawBody, a card's body keeps its size alone: the comparisons are worked out each reply for the
+// people in the scene instead of riding on every card.
+const cardBody = (row, cfg, standing) => {
+    const b = bodyOf(row, cfg, standing);
+    if (!cfg.rawBody || !b) return b;
+    // Raw cards: the size alone, as "7,900 lb; 7 ft 8 in tall; 5 ft 9 in wide; hand 12 in; arm 3 ft 1 in",
+    // and a Scale code where the cast gives one.
+    const t = b.replace(/;\s*next to [^:;]+:[\s\S]*$/i, '').trim();
+    const at = t.search(/;\s*Scale:/);
+    const size = at < 0 ? t : t.slice(0, at), code = at < 0 ? '' : t.slice(at);
+    return size.replace(/,\s+/g, '; ').replace(/\bhand ([^;]+?) long\b/g, 'hand $1') + code;
+};
+
 function fill(template, row, extra) {
     let missing = false;
     const out = String(template).replace(/\{([^{}]+)\}/g, (_, k) => {
@@ -138,7 +151,7 @@ export function buildCard(row, written, cfg) {
         else extras.push(w);
     }
     const standing = mine.get('Standing') ?? row.fields.get('Standing') ?? row.fields.get('Standing & Age');
-    const extra = { body: bodyOf(row, cfg, standing) };
+    const extra = { body: cardBody(row, cfg, standing) };
     const out = [];
     for (const [label, template] of lines) {
         if (mine.has(label)) { out.push(`${label}: ${mine.get(label)}`); continue; }
@@ -171,7 +184,7 @@ export function expandCards(text, rows, kept, cfg) {
             if (row) {
                 const has = new Set(written.map(w => norm(w.label)));
                 const standing = written.find(w => norm(w.label) === 'standing')?.value ?? row.fields.get('Standing');
-                const extra = { body: bodyOf(row, cfg, standing) };
+                const extra = { body: cardBody(row, cfg, standing) };
                 const lacks = cfg.lines.some(([label, template, aliases]) => template != null && fill(template, row, extra) !== undefined
                     && ![label, ...(aliases || [])].some(l => has.has(norm(l))));
                 if (!lacks) row = null;
@@ -250,7 +263,8 @@ export function stateNextTos(text, player) {
 
 /**
  * Fills each Next to line in the last <state> block. lookup(name, value, heading) gives the list that
- * belongs there, or nothing to leave the line as written; heading is the person's ◆ line.
+ * belongs there, nothing to leave the line as written, or false to take the line out (his card holds
+ * it); heading is the person's ◆ line. Anyone off the block's Present line loses his Next to lines.
  */
 export function fillNextTo(text, player, lookup) {
     const all = [...String(text || '').matchAll(/<state>([\s\S]*?)<\/state>/gi)];
@@ -259,18 +273,34 @@ export function fillNextTo(text, player, lookup) {
     if (!m) return { text, filled };
     let name = null, heading = '';
     const label = new RegExp(`^(\\s*-\\s*Next to ${escapeRe(player)}\\s*:\\s*)(.*)$`, 'i');
-    const lines = m[1].split('\n').map(line => {
+    const others = /^\s*-\s*Next to others\s*:/i;
+    // Someone off the Present line is out of the scene: his entry keeps what he knows and wants, and his
+    // Next to lines come out, to come back from the dice when he is present again.
+    const present = m[1].match(/^\s*Present\s*:(.*)$/im)?.[1];
+    const isPresent = who => present == null || [who, who.split(/\s+/)[0]].some(w => w.length > 1 &&
+        new RegExp(`(?<![\\w'’-])${escapeRe(w)}(?![\\w'’-])`, 'i').test(present));
+    const removed = [];
+    const lines = m[1].split('\n').filter(line => {
+        const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
+        if (h) { name = h[1].trim(); return true; }
+        if (name && norm(name) !== norm(player) && !isPresent(name) && (label.test(line) || others.test(line))) { if (!removed.includes(name)) removed.push(name); return false; }
+        return true;
+    });
+    name = null;
+    const kept = lines.map(line => {
         const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
         if (h) { name = h[1].trim(); heading = line; return line; }
         const n = line.match(label);
         if (!n || !name || norm(name) === norm(player)) return line;
         const want = lookup(name, n[2].trim(), heading);
+        // false: his card holds his list, so the line comes out
+        if (want === false) { if (!removed.includes(name)) removed.push(name); return null; }
         if (!want || want === n[2].trim()) return line;
         filled.push(name);
         return n[1] + want;
     });
     const start = m.index + m[0].indexOf(m[1]);
-    return { text: text.slice(0, start) + lines.join('\n') + text.slice(start + m[1].length), filled };
+    return { text: text.slice(0, start) + kept.filter(l => l !== null).join('\n') + text.slice(start + m[1].length), filled, removed };
 }
 
 /** The next to list of a row's own body (his form's, or the graduate one for a graduate standing). */
@@ -327,7 +357,8 @@ export function sizeBody(compiled, heading, name, player) {
     } catch {
         return null;
     }
-    const line = String(out || '').split('\n').find(l => /^Requested 1\b/.test(l));
+    const first = `${compiled.requestLabel || 'Requested'} 1`;
+    const line = String(out || '').split('\n').find(l => l.startsWith(first) && /[\s(:]/.test(l.charAt(first.length)));
     const row = line && !/MISMATCH/.test(line) ? parseRows(line)[0] : null;
     const body = row?.fields.get(size.form === 'anthro' ? 'Anthro' : 'Feral');
     const got = body && headingSize(`${size.form} ${body.split(';')[0]}`);
@@ -365,3 +396,49 @@ export function cardLine(compiled, size, player) {
     return b ? `Card character ${size.name} (the character card's own ${size.form}, no dice row; his card's size): ${b.size}; next to ${player}: ${b.list}` : '';
 }
 
+
+// ---- Size lines for the people in the scene ----------------------------------------------------
+// With scene sizes on, nobody's comparisons ride on cards, rows or state entries: each reply's dice
+// carry one line for each person on the last state block's Present line, worked out from his row or
+// the size in his heading, and nothing for anyone else.
+
+/** Who the Present line names, and each person's ◆ heading: [{ name, heading }] for the present ones. */
+export function presentPeople(stateText, player) {
+    const st = String(stateText || '');
+    const present = st.match(/^\s*Present\s*:(.*)$/im)?.[1] ?? '';
+    const out = [];
+    for (const line of st.split('\n')) {
+        const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
+        if (!h) continue;
+        const name = h[1].trim();
+        if (norm(name) === norm(player)) continue;
+        const here = [name, name.split(/\s+/)[0]].some(w => w.length > 1 && new RegExp(`(?<![\\w'’-])${escapeRe(w)}(?![\\w'’-])`, 'i').test(present));
+        if (here && !out.some(p => norm(p.name) === norm(name))) out.push({ name, heading: line.trim() });
+    }
+    return out;
+}
+
+/** The scene's size block: a line per present person whose list lookup(name, heading) finds, or ''. */
+export function sceneSizeBlock(stateText, player, lookup) {
+    const lines = [];
+    for (const { name, heading } of presentPeople(stateText, player)) {
+        const list = lookup(name, heading);
+        if (list) lines.push(`- ${name}: ${list}`);
+    }
+    return lines.length ? `[SIZES IN THIS SCENE: each person present, next to ${player}; worked out by the dice, not written in cards or the state block]\n${lines.join('\n')}` : '';
+}
+
+/** The text without its full cards (an <npc> block with a Name line); short cards stay. */
+export function stripCards(text) {
+    return String(text || '').replace(CARD, (whole, body) => cardLines(body).some(w => norm(w.label) === 'name') ? '' : whole).replace(/\n{3,}/g, '\n\n');
+}
+
+/** Every full card in a text with a Name line: [{ name, body }], body without its <npc> tags. */
+export function cardTexts(text) {
+    const out = [];
+    for (const [, body] of String(text || '').matchAll(CARD)) {
+        const name = cardLines(body).find(w => norm(w.label) === 'name')?.value?.trim();
+        if (name) out.push({ name, body: body.trim() });
+    }
+    return out;
+}

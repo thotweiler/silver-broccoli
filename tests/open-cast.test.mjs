@@ -11,7 +11,7 @@ if (json?.requests?.rows?.person) {
     const c = compileCast(json);
     const ask = (who, text, seed) => {
         const out = c.render(seededRandom(seed), { player: 'James' }, { message: `${who}: ${text}`, encounterPool: 'full', requested: [{ who, text }] });
-        return out.split('\n').find(l => /^Requested 1/.test(l));
+        return out.split('\n').find(l => /^(?:Requested|Newcomer) 1/.test(l));
     };
     const rows = n => {
         const all = [];
@@ -55,6 +55,15 @@ if (json?.requests?.rows?.person) {
             const r = parseRows(ask('the rottweiler', 'feral rottweiler; maximum fire hellhound', 'r' + i))[0];
             assert.match(r.fields.get('Default'), /^feral rottweiler hellhound/);
             assert.match(r.fields.get('Hellhound'), /^\[fire hellhound/);
+        }
+    });
+
+    // Any species asked for by name gets a fresh row of its own, never a mismatch or another row repainted.
+    test('open cast: a kind asked for by name rolls its own row', () => {
+        for (const kind of ['anthro horse', 'feral deer', 'anthro rabbit', 'anthro Lucario']) {
+            const line = ask('him', kind, kind);
+            assert.doesNotMatch(line, /MISMATCH/, kind);
+            assert.match(line, new RegExp('\\| Default: ' + kind + ' \\|'), kind);
         }
     });
 

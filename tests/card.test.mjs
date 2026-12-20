@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo, headingSize, sizeNextTo, cardSize, cardLine } from '../card.js';
+import { parseRows, expandCards, findRow, rowsNamed, nextToOf, isWholeList, cardNextTos, stateNextTos, fillNextTo, rowNextTo, headingSize, sizeNextTo, cardSize, cardLine, presentPeople, sceneSizeBlock } from '../card.js';
 import { compileCast, seededRandom } from '../generator.js';
 
 const cfg = {
@@ -129,6 +129,21 @@ test('Next to lines fill from the lookup, in the last state block only, the play
     assert.equal(fillNextTo('no state here', 'James', () => 'x').text, 'no state here');
 });
 
+test('Next to lines come out for anyone off the Present line, and wherever the lookup says his card holds them', () => {
+    const st = `<state>\nAs of: Monday\nPresent: James; Bram Tolle; a crowd\n◆ James (5 ft 0 in)\n- Condition: -\n◆ Ivo Marsh (freshman; anthro Samoyed)\n- Next to James: ${longList}\n- Next to others: Bram — chest\n- Wants: a\n◆ Bram Tolle (freshman; feral rottweiler hellhound)\n- Next to James: ${longList}\n- Next to others: -\n- Wants: b\n◆ Sol Vey (lecturer; anthro lion)\n- Next to James: x\n- Wants: c\n</state>`;
+    let r = fillNextTo(st, 'James', () => null);
+    assert.deepEqual(r.removed, ['Ivo Marsh', 'Sol Vey']);
+    assert.ok(r.text.includes('◆ Ivo Marsh (freshman; anthro Samoyed)\n- Wants: a'));
+    assert.ok(r.text.includes('◆ Bram Tolle (freshman; feral rottweiler hellhound)\n- Next to James: ' + longList + '\n- Next to others: -'));
+    // first names count as present: "Bram" alone
+    assert.deepEqual(fillNextTo(st.replace('Present: James; Bram Tolle;', 'Present: James; Bram;'), 'James', () => null).removed, ['Ivo Marsh', 'Sol Vey']);
+    // his card holds his list: the line comes out though he is present
+    r = fillNextTo(st, 'James', name => name === 'Bram Tolle' ? false : null);
+    assert.ok(r.text.includes('◆ Bram Tolle (freshman; feral rottweiler hellhound)\n- Next to others: -\n- Wants: b'));
+    // no Present line: nobody is taken for absent
+    assert.deepEqual(fillNextTo(stateText, 'James', () => null).removed, []);
+});
+
 test('the lookup gets each person\'s heading, and a heading gives its form, weight and height', () => {
     const seen = [];
     fillNextTo(stateText, 'James', (name, value, heading) => { seen.push([name, heading]); return null; });
@@ -179,7 +194,8 @@ if (process.env.CAST_FILE) {
                     const c = card(expandCards(`<npc>\nRow: ${r.label}\nCurrent status: s\nStanding: freshman\nAge: 22\nField: f\nAppearance: a\nHistory: h\n</npc>`, got, {}, json.card).text);
                     assert.equal(c[0], 'Name: ' + r.fields.get('Name'));
                     const body = c.find(l => l.startsWith('Body: '));
-                    assert.ok(body && body.length > 200, 'body for ' + r.label);
+                    assert.ok(body && body.length > (json.card.rawBody ? 40 : 200), 'body for ' + r.label);
+                    if (json.card.rawBody) assert.ok(!/next to /i.test(body), 'raw body for ' + r.label);
                     assert.ok(body.startsWith('Body: ' + r.fields.get('Default') + '; '));
                     for (const k of ['Wiping', 'Favorite kinks', 'Interests', 'Speech', 'Body manner', 'Flaw']) {
                         assert.ok(c.includes(k + ': ' + r.fields.get(k)), k + ' for ' + r.label);
@@ -197,7 +213,7 @@ if (process.env.CAST_FILE) {
 if (process.env.CAST_FILE) {
     const json = JSON.parse(readFileSync(process.env.CAST_FILE, 'utf8'));
     const compiled = compileCast(json);
-    if (compiled.takesRequests) {
+    if (compiled.takesRequests && !json.scale) {
         test('cast: someone with no row gets the next to list of his heading\'s size, the same each time and without a cock clause', () => {
             const h = '◆ Bryce Humphrey (bar proprietor; anthro samoyed; 9,000 lb, 6 ft 6 in tall, about 8 ft 5 in wide)';
             const list = sizeNextTo(compiled, h, 'Bryce Humphrey', 'James');
@@ -225,4 +241,21 @@ import { READ_SYSTEM } from '../read.js';
 test('the reader takes standing from his place in the scene when the message leaves it unsaid', () => {
     assert.match(READ_SYSTEM, /student or faculty, and his year or rank, from the message's words or, where it leaves them unsaid, from his place in the scene/);
     assert.match(READ_SYSTEM, /his standing aside when his place in the scene settles it/);
+});
+
+test('scene sizes: a line for each person on the Present line, from the lookup, and nothing for anyone else', () => {
+    const st = 'As of: now\nPresent: James; Bram; a crowd\n◆ James (5 ft)\n◆ Ivo Marsh (freshman; anthro Samoyed; 6,000 lb, 7 ft tall)\n- Wants: a\n◆ Bram Tolle (freshman; feral rottweiler; 40,000 lb)\n- Wants: b';
+    assert.deepEqual(presentPeople(st, 'James').map(p => p.name), ['Bram Tolle']);
+    const block = sceneSizeBlock(st, 'James', (name, heading) => heading.includes('feral') ? 'LIST' : null);
+    assert.ok(block.startsWith('[SIZES IN THIS SCENE'));
+    assert.ok(block.endsWith('\n- Bram Tolle: LIST'));
+    assert.equal(sceneSizeBlock(st, 'James', () => null), '');
+    assert.equal(sceneSizeBlock('', 'James', () => 'x'), '');
+});
+
+test('rawBody cards keep the body\'s size and leave its comparisons out', () => {
+    const raw = { ...cfg, rawBody: true };
+    const t = expandCards('<npc>\nRow: Requested 1\nStanding: freshman\n</npc>', rows, {}, raw).text;
+    assert.ok(!/next to James/.test(t), t);
+    assert.ok(/Body: [^\n]*\d/.test(t) || /lb/.test(t), t);
 });

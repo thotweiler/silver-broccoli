@@ -224,11 +224,11 @@ A detail about how a person stands with someone else ("dating the cheetah", "the
 species isn't his. When a line still names several species, none narrower than another, and his label
 names one of them, that one is his (1.22.2).
 
-The reader writes a name it is given as "named Sam", even when the label is already that name, so a cast's name pattern catches it and the row carries it (1.27.0).
+The reader writes a name it is given as "named Sam", even when the label is already that name, so a cast's name pattern catches it and the row carries it (1.34.0).
 
-A kind the cast has no rows for (1.27.0) is still what he is. The reader writes each kind as "species: capybara"; when that names no species the cast knows, his row is rolled from a species of his form (so his size comes from the dice like anyone's) and printed under his own kind, "anthro capybara", with no stand-in's hellhound or cosmic cat roll, and his Breed nature line leaves its keywords to the narrator. A kind the cast knows still takes its own rows and keywords.
+A kind the cast has no rows for (1.34.0) is still what he is. The reader writes each kind as "species: capybara"; when that names no species the cast knows, his row is rolled from a species of his form (so his size comes from the dice like anyone's) and printed under his own kind, "anthro capybara", with no stand-in's hellhound or cosmic cat roll, and his Breed nature line leaves its keywords to the narrator. A kind the cast knows still takes its own rows and keywords.
 
-A height asked for with no weight ("a 12 ft tall feral wolf", "16 ft at the shoulder") that none of the cast's fields catch is his height (1.27.0): a body worked out from a weight takes the weight that gives it that height, past the weight lists if it has to.
+A height asked for with no weight ("a 12 ft tall feral wolf", "16 ft at the shoulder") that none of the cast's fields catch is his height (1.34.0): a body worked out from a weight takes the weight that gives it that height, past the weight lists if it has to.
 
 The reading lives in `read.js` (the question and how its answer is read back); `readEach` in
 `generator.js` turns the lines into people. A cast needs nothing new for it, though it can ask the
@@ -315,7 +315,11 @@ or "a freshman anthro canine, 11,700 lb and 8 ft tall" (that weight, or as near 
 "weighs about" allows 5% either way), and shares of a population: "taller and fatter than 90% of
 undergraduates", "taller than 90% of his breed" (his own species' rows), "weighs >90% more than the
 average for his breed" (read the same way), "bigger than most students",
-"shorter than nearly all professors", "fatter than average". `words` lets a cast give its own size words
+"shorter than nearly all professors", "fatter than average". Limits (1.30.0) roll the very top
+of a population, the most its rows can reach: "as tall and as fat as an undergrad can get", "hits the
+limits for height and weight for undergraduates", "max undergrad height and weight", "the tallest,
+fattest undergrad possible", "as big as they come" (tall/height is height, fat/heavy/weight is weight,
+big/size is both). `words` lets a cast give its own size words
 a bound (`[{"match": "(?:quite\\s+)?fat", "pct": {"wAbove": 0.5}}]` makes "quite fat" heavier than the
 median), with `pct` (`hAbove`, `hBelow`, `wAbove`, `wBelow` as shares) or `hMin`, `hMax`, `wMin`, `wMax`
 (feet and pounds). `populations` names each tier's words for its people
@@ -332,6 +336,8 @@ bound, not as its own request. Size lines are read the way body `source` lists a
 Tier words in `requests.tiers` pick a tier; otherwise `tierRoll` rolls one, or the first tier in
 `rows` is used.
 
+
+A cast's rows can call themselves anything (1.29.0): the word before `{i}` in the first row template is the rows' label, so `"Newcomer {i} ({who}): ..."` rolls `Newcomer 1`, `Newcomer 2`, and a mismatch and the card's own character's sizing use it too. A label other than "Requested" keeps the story from reading a row as somebody's request.
 
 ## Closed-vocabulary requests (1.6.0)
 
@@ -376,6 +382,48 @@ reference to an existing person, negation, or conditional future arrival from a 
 character request. Narrators should use only rows that correspond to actual arrivals
 and copy the final returned tag lists without adding invented tags.
 
+## Scale table (1.33.0)
+
+`"scale"` at the top of a cast replaces every "next to" list with two codes and a table written once:
+
+```json
+"scale": { "H": [1.15, 1.3, 1.5, 1.75, 2, 2.5, 3], "W": [40, 80, 160, 320, 640, 1280, 2560],
+           "rows": { "H4a": "H4a (1.5–1.75×): ...", "W5f": "W5f (320–640×): ...", "+mire": "+mire (...): ..." } }
+```
+
+- `H` is his height (a feral's at the shoulder) over `player.height`, `W` his weight over `player.weight`;
+  each number is the edge where the next band starts, so the first band is H1 or W1. The letter after
+  the band is his form, `a` for anthro, `f` for feral.
+- Every body ends on `; Scale: H4a/W5a` instead of a list. A mark that changes his measurements (a
+  mire hellhound's) adds `+mire`, and the table's `+mire` row says how.
+- With `"card": {"rawBody": true}`, a card's Body is the size alone, in semicolons, with its codes:
+  `Body: anthro Shire horse; 11,450 lb; 8 ft tall; 6 ft 9 in wide; hand 12 in; arm 3 ft 2 in; Scale: H4a/W8a`.
+- Each reply, the dice end with `[SCALE ROWS]`: the table rows for the codes of the people on the last
+  state block's Present line (from their kept rows), this reply's Newcomer rows and the open card's
+  own character, each row once, with whose codes they are. Absent people and background rows add none.
+- A code with no row of its own gets the nearest band's.
+
+## Per-scene sizes and the card lorebook (1.32.0)
+
+- `"sceneSizes": true` (casts without a Scale table): background rows print only their raw size, and
+  the dice end with one `[SIZES IN THIS SCENE]` list for each person on the Present line.
+- **Keep cards in the chat's lorebook** (panel, on by default): every card a reply writes is saved as its
+  own entry in the chat's lorebook, keyed on his full and first name, so it comes back only when he is
+  mentioned; its words (his species, a hellhound's or cosmic cat's field) bring in the lore entries
+  keyed on them, so keep the lorebook's recursive scan on. The chat's bound lorebook is used (MemoryBooks' included); a chat with none gets a
+  `Cast cards - <chat>` lorebook, bound to it. While it's on, full cards are taken out of the chat
+  history the prompt is built from (the chat itself keeps them), so reply text never sends a card
+  again; cards written before it was on are saved to the lorebook first.
+
+## Lorebooks keyed on the dice (1.33.0)
+
+SillyTavern scans lorebooks before it fills in the preset's macros, so the extension rolls the
+reply's dice at the scan, keeps them, and hands the same dice to `{{castdice-active}}`. The scan
+reads only the rows (Newcomer and background), the scene sizes block and the Card character line,
+not the dice's option lists, and nothing is added to the prompt for it. A lorebook entry keyed on a
+word in them, such as `felkin` or `Hellhound`, fires whenever a row of that kind is rolled, so it
+is there in the reply that brings him in.
+
 ## Optional cast features
 
 - `adaptiveDice` (`version: 1`): reads `Encounter pool: quiet` or `open` from the last `<state>`
@@ -389,7 +437,11 @@ and copy the final returned tag lists without adding invented tags.
   (the labels of fields that carry a supernatural payload over a base species, `Hellhound` and
   `Cosmic cat` unless the cast names its own) layer a second nature over the first; `rankUp`
   adds a recalculation block when `trigger` matches the message, under `heading` if the cast
-  gives one; `academic` collapses standing, age and field alternatives for requested rows.
+  gives one; `rankUp.draws` (1.28.0) lists each hellhound type or cosmic cat subtype as `{label, match,
+  parts, maximum}`, where `parts` maps a name (`Looks`, `Powers`, `Battle`) to `[grounded generator, full
+  generator]`: a rank-up prints the full pool in a shuffled draw order, items outside the grounded pool
+  marked `(Strong+)`, plus the `maximum` note, for each type whose `match` the message hits, or else
+  each one found in the last eight chat messages, so new looks and powers come from the dice; `academic` collapses standing, age and field alternatives for requested rows.
 - `geometry` (`version: 1` or `2`): adds standing landmark heights to rows that match
   `rowPattern` (Requested, Student and Faculty rows unless the cast gives its own) and fills
   `{{castgeometry}}` from the last state block. `version: 0` or no `geometry` turns both off.
@@ -409,6 +461,9 @@ and copy the final returned tag lists without adding invented tags.
   a reply names are kept in the chat's metadata (the last 200), which is how a card written in a
   later reply finds a row from an earlier one. A `Row:` line that matches nothing is left as
   written, with a warning. Swipes fill from their own dice.
+  Since 1.31.0 the state block holds no list a card already holds: anyone with a card or a row has
+  his `Next to <player>:` line taken out (his card, kept by MemoryBooks, has it), and anyone off the
+  block's `Present:` line loses both Next to lines. What follows applies to people with neither.
   Each person's `Next to <player>:` line in the reply's last `<state>` block (1.24.0) is filled the
   same way: from the list on his filled card, else his kept row's body, else, when the line is a
   stand-in (`on record`, `[as recorded …]`, `unchanged` and the like) or too short to be a list,
