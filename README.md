@@ -413,6 +413,9 @@ and copy the final returned tag lists without adding invented tags.
   a reply names are kept in the chat's metadata (the last 200), which is how a card written in a
   later reply finds a row from an earlier one. A `Row:` line that matches nothing is left as
   written, with a warning. Swipes fill from their own dice.
+  Since 1.31.0 the state block holds no list a card already holds: anyone with a card or a row has
+  his `Next to <player>:` line taken out (his card, kept by MemoryBooks, has it), and anyone off the
+  block's `Present:` line loses both Next to lines. What follows applies to people with neither.
   Each person's `Next to <player>:` line in the reply's last `<state>` block (1.24.0) is filled the
   same way: from the list on his filled card, else his kept row's body, else, when the line is a
   stand-in (`on record`, `[as recorded …]`, `unchanged` and the like) or too short to be a list,

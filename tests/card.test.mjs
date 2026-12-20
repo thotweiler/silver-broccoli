@@ -129,6 +129,21 @@ test('Next to lines fill from the lookup, in the last state block only, the play
     assert.equal(fillNextTo('no state here', 'James', () => 'x').text, 'no state here');
 });
 
+test('Next to lines come out for anyone off the Present line, and wherever the lookup says his card holds them', () => {
+    const st = `<state>\nAs of: Monday\nPresent: James; Bram Tolle; a crowd\n◆ James (5 ft 0 in)\n- Condition: -\n◆ Ivo Marsh (freshman; anthro Samoyed)\n- Next to James: ${longList}\n- Next to others: Bram — chest\n- Wants: a\n◆ Bram Tolle (freshman; feral rottweiler hellhound)\n- Next to James: ${longList}\n- Next to others: -\n- Wants: b\n◆ Sol Vey (lecturer; anthro lion)\n- Next to James: x\n- Wants: c\n</state>`;
+    let r = fillNextTo(st, 'James', () => null);
+    assert.deepEqual(r.removed, ['Ivo Marsh', 'Sol Vey']);
+    assert.ok(r.text.includes('◆ Ivo Marsh (freshman; anthro Samoyed)\n- Wants: a'));
+    assert.ok(r.text.includes('◆ Bram Tolle (freshman; feral rottweiler hellhound)\n- Next to James: ' + longList + '\n- Next to others: -'));
+    // first names count as present: "Bram" alone
+    assert.deepEqual(fillNextTo(st.replace('Present: James; Bram Tolle;', 'Present: James; Bram;'), 'James', () => null).removed, ['Ivo Marsh', 'Sol Vey']);
+    // his card holds his list: the line comes out though he is present
+    r = fillNextTo(st, 'James', name => name === 'Bram Tolle' ? false : null);
+    assert.ok(r.text.includes('◆ Bram Tolle (freshman; feral rottweiler hellhound)\n- Next to others: -\n- Wants: b'));
+    // no Present line: nobody is taken for absent
+    assert.deepEqual(fillNextTo(stateText, 'James', () => null).removed, []);
+});
+
 test('the lookup gets each person\'s heading, and a heading gives its form, weight and height', () => {
     const seen = [];
     fillNextTo(stateText, 'James', (name, value, heading) => { seen.push([name, heading]); return null; });

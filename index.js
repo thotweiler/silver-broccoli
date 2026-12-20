@@ -347,6 +347,15 @@ function keptLists() {
     return meta[MODULE].lists;
 }
 
+// Names of everyone a reply has given a card, so his state entry leaves out the list his card holds.
+function keptCarded() {
+    const meta = ctx().chatMetadata;
+    if (!meta || typeof meta !== 'object') return [];
+    meta[MODULE] ??= {};
+    if (!Array.isArray(meta[MODULE].carded)) meta[MODULE].carded = [];
+    return meta[MODULE].carded;
+}
+
 async function cardsReceived(id, type) {
     try {
         if (type === 'impersonate' || type === 'first_message' || type === 'command') return;
@@ -369,23 +378,25 @@ async function cardsReceived(id, type) {
         }
         const names = Object.keys(kept);
         for (const n of names.slice(0, Math.max(0, names.length - KEPT_ROWS))) delete kept[n];
-        // Next to lines in the state block: from his card or his row; for someone with no row, from the
-        // size in his state heading; otherwise the last whole list on record.
+        // Next to lines in the state block: left out for anyone with a card or a row (his card holds his
+        // list); for someone with neither, from the size in his state heading, or the last whole list on record.
         const player = c.name1 || 'the player';
         const lists = keptLists();
+        const cards = keptCarded();
         for (const [name, list] of Object.entries(cardNextTos(text, player))) {
             delete lists[name];
             lists[name] = list;
+            if (!cards.includes(name)) cards.push(name);
         }
+        if (cards.length > KEPT_ROWS * 4) cards.splice(0, cards.length - KEPT_ROWS * 4);
         const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
+        // Someone with a card (rolled by the dice, or carded in a reply) has his list on that card, which
+        // MemoryBooks keeps: the state block leaves his Next to line out instead of repeating it.
+        const carded = name => Object.keys(kept).some(n => same(n, name)) || cards.some(n => same(n, name));
         const lookup = (name, value, heading) => {
+            if (carded(name)) return false;
             const listed = Object.keys(lists).find(n => same(n, name));
-            const keptName = Object.keys(kept).find(n => same(n, name));
-            if (keptName) {
-                if (listed) return lists[listed];
-                const fromRow = rowNextTo(rowFromLine(kept[keptName]), cfg, player);
-                if (fromRow) return fromRow;
-            } else {
+            {
                 const fromSize = sizeNextTo(cast.compiled, heading, name, player);
                 if (fromSize) return fromSize;
                 if (listed) return lists[listed];
