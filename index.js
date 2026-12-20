@@ -192,7 +192,11 @@ function roll(id) {
         const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: requestedFor(message, cast), context: recentChatText() });
         attempt.suppressed = !rolled && mode === 'quiet';
         attempt.status = rolled ? 'generated' : attempt.suppressed ? 'suppressed (Encounter pool: quiet)' : 'empty result';
-        const text = [rolled, cardCharacterLine(cast, player), sceneSizes(cast, player)].filter(Boolean).join('\n\n');
+        const scene = sceneSizes(cast, player);
+        let cardChar = cardCharacterLine(cast, player);
+        const cardName = cardChar.match(/^Card character (.+?) \(/)?.[1];
+        if (cardName && scene.toLowerCase().includes(`\n- ${cardName.toLowerCase()}:`)) cardChar = '';
+        const text = [rolled, cardChar, scene].filter(Boolean).join('\n\n');
         attempt.text = text;
         const list = recentRolls.get(id) ?? [];
         list.push(text);
