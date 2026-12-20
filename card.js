@@ -442,3 +442,25 @@ export function cardTexts(text) {
     }
     return out;
 }
+
+// ---- The dice as they go out ---------------------------------------------------------------------
+// SillyTavern's newer macro engine fills in {{user}} inside a macro's own text, so the dice that reach
+// the prompt say the player's name where a cast wrote {{user}}. The roll is filled in the same way
+// before it is handed out and recorded, so the roller finds its own dice in the prompt on either engine.
+
+/** The text with every {{user}} replaced by the player's name. */
+export function withPlayerName(text, player) {
+    return String(text || '').replace(/\{\{user\}\}/gi, () => String(player));
+}
+
+/** The latest of the rolls (oldest first) that the prompt text holds, whitespace and {{user}} aside, or undefined. */
+export function rollInPrompt(promptText, rolls, player) {
+    const squash = s => String(s).replace(/\s+/g, ' ').trim();
+    const text = String(promptText || '');
+    const squashed = squash(withPlayerName(text, player));
+    for (const r of [...(rolls || [])].reverse()) {
+        if (!r || !r.trim()) continue;
+        if (text.includes(r) || squashed.includes(squash(withPlayerName(r, player)))) return r;
+    }
+    return undefined;
+}
