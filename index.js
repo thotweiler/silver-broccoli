@@ -4,7 +4,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
 import { readSystem, parseRead, readPrompt } from './read.js';
-import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, stripCards } from './card.js';
+import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, stripCards, withPlayerName, rollInPrompt } from './card.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -234,7 +234,9 @@ function roll(id) {
         let cardChar = cardCharacterLine(cast, player);
         const cardName = cardChar.match(/^Card character (.+?) \(/)?.[1];
         if (cardName && scene.toLowerCase().includes(`\n- ${cardName.toLowerCase()}:`)) cardChar = '';
-        const text = [rolled, cardChar, scene].filter(Boolean).join('\n\n');
+        // {{user}} filled in here, as SillyTavern's newer macro engine does on the way out, so the dice
+        // recorded are the dice sent.
+        const text = withPlayerName([rolled, cardChar, scene].filter(Boolean).join('\n\n'), player);
         attempt.text = text;
         const list = recentRolls.get(id) ?? [];
         list.push(text);
@@ -382,13 +384,12 @@ function noteSent(data) {
     const time = new Date().toISOString();
     const valid = Array.isArray(chat);
     const text = valid ? chat.map(m => typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map(p => p?.text ?? '').join('\n') : '').join('\n') : '';
-    const normalized = normalizeRoll(text);
+    const player = ctx().name1 || 'the player';
     for (const id of casts.keys()) {
         const list = recentRolls.get(id) ?? [];
-        const candidates = [...list].reverse().filter(r => r && r.trim());
-        const exact = valid && candidates.find(r => text.includes(r));
-        const formatted = !exact && valid && candidates.find(r => normalized.includes(normalizeRoll(r)));
-        const sent = exact || formatted;
+        const sent = valid ? rollInPrompt(text, list, player) : undefined;
+        const exact = sent !== undefined && text.includes(sent);
+        const formatted = sent !== undefined && !exact;
         const attempt = lastAttempt.get(id);
         const suppressed = !sent && attempt?.suppressed && attempt.promptEvent === promptEventCount - 1;
         promptStatus.set(id, { time, event: promptEventCount, messages: valid ? chat.length : null,
