@@ -376,6 +376,14 @@ reference to an existing person, negation, or conditional future arrival from a 
 character request. Narrators should use only rows that correspond to actual arrivals
 and copy the final returned tag lists without adding invented tags.
 
+## Lorebooks keyed on the dice (1.33.0)
+
+SillyTavern scans lorebooks before it fills in the preset's macros, so the extension rolls the
+reply's dice at the scan, keeps them, and hands the same dice to `{{castdice-active}}`. The scan
+reads only the Newcomer rows, the scene sizes block and the Card character line (nothing is added
+to the prompt for it), so a lorebook entry keyed on a word in them, such as `feral` or `Hellhound`,
+fires in the same reply that brings that person in. Background rows aren't scanned.
+
 ## Optional cast features
 
 - `adaptiveDice` (`version: 1`): reads `Encounter pool: quiet` or `open` from the last `<state>`

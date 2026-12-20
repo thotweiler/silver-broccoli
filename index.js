@@ -28,6 +28,7 @@ let generationType;
 // The prompt event a generation started after, so a finished reply is matched with its own dice.
 let generationEvent = 0;
 function generationStarted(type, params, dryRun) {
+    preRolls.clear();
     if (!dryRun) {
         generationType = type;
         generationEvent = promptEventCount;
@@ -174,6 +175,40 @@ function encounterPool(message, cfg) {
     return 'full';
 }
 
+// The lorebook scan comes before the preset's macros, so the dice for a reply are rolled when the
+// scan reads them, kept, and handed to the preset's macro: lorebook entries keyed on a newcomer's
+// form or kind (feral, hellhound, ...) then fire in the same reply that brings him in. Only the
+// Newcomer rows and the scene sizes are scanned; nothing of this goes into the prompt by itself.
+const preRolls = new Map();
+const SCAN_KEY = 'castgen_scan';
+const castId = id => id === 'active' && !casts.has(id) ? settings().activeId : id;
+function rollForPrompt(id) {
+    const key = castId(id);
+    if (preRolls.has(key)) return preRolls.get(key);
+    return roll(id);
+}
+function scanText() {
+    if (readingNow) return '';
+    const key = castId('active');
+    if (!casts.has(key)) return '';
+    const text = roll('active');
+    preRolls.set(key, text);
+    const rows = text.split('\n').filter(l => /^(?:Newcomer|Requested) \d+\b/.test(l) || /^- [^:]+:/.test(l) || /^Card character /.test(l));
+    return rows.join('\n');
+}
+function registerScan() {
+    const c = ctx();
+    if (c.macros?.register && !inNew.has('\0scan')) {
+        c.macros.register('castscan', { category: 'random', description: 'Cast Generator: rolls the reply\'s dice for the lorebook scan.', handler: () => scanText() });
+        inNew.add('\0scan');
+    }
+    if (!c.powerUserSettings?.experimental_macro_engine && !inLegacy.has('\0scan')) {
+        c.registerMacro('castscan', () => scanText(), 'Cast Generator: rolls the reply\'s dice for the lorebook scan.');
+        inLegacy.add('\0scan');
+    }
+    if (typeof c.setExtensionPrompt === 'function') c.setExtensionPrompt(SCAN_KEY, '{{castscan}}', -1, 0, true);
+}
+
 function roll(id) {
     const s = settings();
     // Preserve the named macro of any older cast whose ID is active.
@@ -272,11 +307,11 @@ function registerMacro(id) {
     const name = `castdice-${id}`;
     const description = `Cast Generator: a fresh dice block from the "${id}" cast.`;
     if (c.macros?.register && !inNew.has(id)) {
-        c.macros.register(name, { category: 'random', description, handler: () => roll(id) });
+        c.macros.register(name, { category: 'random', description, handler: () => rollForPrompt(id) });
         inNew.add(id);
     }
     if (!c.powerUserSettings?.experimental_macro_engine && !inLegacy.has(id)) {
-        c.registerMacro(name, () => roll(id), description);
+        c.registerMacro(name, () => rollForPrompt(id), description);
         inLegacy.add(id);
     }
 }
@@ -538,6 +573,7 @@ function registerGeometry() {
 function registerAll() {
     for (const id of casts.keys()) registerMacro(id);
     registerMacro('active');
+    registerScan();
     registerGeometry();
 }
 
