@@ -403,7 +403,8 @@ and copy the final returned tag lists without adding invented tags.
   the dice end with one `[SIZES IN THIS SCENE]` list for each person on the Present line.
 - **Keep cards in the chat's lorebook** (panel, on by default): every card a reply writes is saved as its
   own entry in the chat's lorebook, keyed on his full and first name, so it comes back only when he is
-  mentioned. The chat's bound lorebook is used (MemoryBooks' included); a chat with none gets a
+  mentioned; its words (his species, a hellhound's or cosmic cat's field) bring in the lore entries
+  keyed on them, so keep the lorebook's recursive scan on. The chat's bound lorebook is used (MemoryBooks' included); a chat with none gets a
   `Cast cards - <chat>` lorebook, bound to it. While it's on, full cards are taken out of the chat
   history the prompt is built from (the chat itself keeps them), so reply text never sends a card
   again; cards written before it was on are saved to the lorebook first.

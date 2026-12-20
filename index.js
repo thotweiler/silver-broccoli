@@ -565,11 +565,11 @@ async function cardsOutOfHistory(chat) {
 }
 
 // Each card a reply writes is kept as its own entry in the chat's lorebook, keyed on his name, so it
-// comes back only when he is mentioned. The chat's bound lorebook is used (MemoryBooks' included);
+// comes back only when he is mentioned, and brings in the lore keyed on what it says of him. The chat's bound lorebook is used (MemoryBooks' included);
 // a chat with none gets one, bound to it. An entry already made for him is updated in place.
 const ENTRY_DEFAULTS = {
     keysecondary: [], constant: false, vectorized: false, selective: true, selectiveLogic: 0, addMemo: true,
-    order: 100, position: 0, disable: false, ignoreBudget: false, excludeRecursion: false, preventRecursion: true,
+    order: 100, position: 0, disable: false, ignoreBudget: false, excludeRecursion: false, preventRecursion: false,
     matchPersonaDescription: false, matchCharacterDescription: false, matchCharacterPersonality: false,
     matchCharacterDepthPrompt: false, matchScenario: false, matchCreatorNotes: false, delayUntilRecursion: 0,
     probability: 100, useProbability: true, depth: 4, outletName: '', group: '', groupOverride: false, groupWeight: 100,
@@ -604,6 +604,9 @@ async function storeCards(text) {
             const first = name.split(/\s+/)[0];
             entry.key = [...new Set([name, ...(first.length > 2 ? [first] : [])])];
             entry.content = `[Character card: ${name}]\n${body}`;
+            // His card's words (his species, hellhound, cosmic cat...) bring in the lore entries keyed on them,
+            // now that state headings carry names alone.
+            entry.preventRecursion = false;
         }
         await c.saveWorldInfo(book, data, true);
         await c.updateWorldInfoList?.();
