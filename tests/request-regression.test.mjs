@@ -61,7 +61,7 @@ function fixture() {
 const cast=fixture();
 const compiled=compileCast(cast);
 const seeds=Array.from({length:32},(_,i)=>'regression-'+i);
-const requested = text => text.split('\n').filter(s=>/^Requested \d+ \(/.test(s));
+const requested = text => text.split('\n').filter(s=>/^(?:Requested|Newcomer) \d+ \(/.test(s));
 const field=(line,key)=>line.split(' | ').find(s=>s.startsWith(key+': '))?.slice(key.length+2);
 const roll=(c,message,seed='test',encounterPool='full')=>c.render(seededRandom(seed),{player:'Player'},{message,encounterPool});
 function checkRow(line, allowed, form) {
@@ -196,12 +196,12 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
         const magical=new Set(r.tagFields.major.aliases['something magical']);
         for(let seed=1;seed<=20;seed++){
             const out=base.render(seededRandom('four-dogs-'+seed),{player:'James'},{message:msg,encounterPool:'quiet'});
-            const rows=out.split('\n').filter(l=>/^Requested \d/.test(l));
+            const rows=out.split('\n').filter(l=>/^(?:Requested|Newcomer) \d/.test(l));
             assert.equal(rows.length,4,out.slice(0,400));
             rows.forEach((row,i)=>{
                 const f=k=>row.split(' | ').find(x=>x.startsWith(k+': '))?.slice(k.length+2);
                 assert.equal(f('Default').replace(/ (?:hellhound|cosmic cat)$/,''),['anthro Siberian husky','anthro Doberman','anthro Akita','anthro Samoyed'][i]);
-                assert.match(row,/^Requested \d \(student[;)]/);
+                assert.match(row,/^(?:Requested|Newcomer) \d \(student[;)]/);
                 const h=row.match(/Anthro: [\d,]+ lb, (\d+) ft(?: (\d+) in)? tall/);
                 assert.ok(h&&(+h[1]*12+ +(h[2]||0))>84,row.slice(0,200));
                 assert.match(f('Standing'),/freshman/);
@@ -690,9 +690,21 @@ test('request tiers can have any names, and the first one is the fallback',()=>{
     for(const seed of seeds){
         const rows=requested(c.render(seededRandom(seed),{},{message:'A gray wolf comes aboard. A red fox captain follows him.'}));
         assert.equal(rows.length,2);
-        assert.match(rows[0],/^Requested 1 \(crew\)/);
+        assert.match(rows[0],/^(?:Requested|Newcomer) 1 \(crew\)/);
         assert.match(rows[1],/^Requested 2 \(officer\)/);
     }
+});
+
+test('rows can call themselves something other than Requested',()=>{
+    const c=compileCast({format:'cast-generator/1',id:'newc',name:'Newcomers',
+        generators:{species:species({'red fox':{anthro:1},'gray wolf':{anthro:1,feral:1}}),name:list(['Example Person'])},
+        requests:{species:'species',maxPeople:4,people:['someone'],
+            rows:{person:'Newcomer {i} ({who}): Name: {name} | Default: {species}'}},
+        layout:['Dice',{requests:true}]});
+    assert.equal(c.requestLabel,'Newcomer');
+    const out=c.render(seededRandom('n1'),{},{requested:[{who:'the fox',text:'red fox; anthro'}]});
+    assert.match(out,/^Newcomer 1 \(the fox\): Name: Example Person/m);
+    assert.doesNotMatch(out,/Requested/);
 });
 
 test('a cast can word its own rank-up heading',()=>{
@@ -1047,7 +1059,7 @@ test('a read request rolls one row per described person, whatever words the mess
             {who:'the stranger',text:''},
         ],seed,'Eugh, you guys stink. Five people including me.'));
         assert.equal(rows.length,3,rows.join('\n'));
-        assert.match(rows[0],/^Requested 1 \(student; roommate 1 of 3\)/);
+        assert.match(rows[0],/^(?:Requested|Newcomer) 1 \(student; roommate 1 of 3\)/);
         assert.match(field(rows[0],'Default'),/(rottweiler|Leonberger)$/);
         assert.match(rows[0],/Standing: freshman|freshman, age/);
         assert.match(field(rows[1],'Default'),/^feral (rottweiler|Leonberger)$/);
@@ -1129,7 +1141,7 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
             const rows=requested(rollRead(actual,[1,2,3,4].map(n=>({who:`roommate ${n} of 4`,text:line})),seed,'','quiet'));
             assert.equal(rows.length,4);
             for(const r of rows){
-                assert.match(r,/^Requested \d \(student; roommate \d of 4\)/);
+                assert.match(r,/^(?:Requested|Newcomer) \d \(student; roommate \d of 4\)/);
                 const body=r.match(/(Anthro|Feral): [\d,]+ lb, (\d+) ft(?: (\d+) in)?/);
                 assert.ok(body&&(+body[2]*12+ +(body[3]||0))>84,r.slice(0,300));
                 assert.ok(/Standing: freshman/.test(r),r.slice(0,300));
@@ -1339,7 +1351,7 @@ test('a read row keeps the reader\'s label for who he is',()=>{
     const cfg=fixture();
     for(const t of Object.keys(cfg.requests.rows))cfg.requests.rows[t]=cfg.requests.rows[t].replace('Requested {i} ('+t+')','Requested {i} ('+t+'; {who})');
     const rows=requested(rollRead(compileCast(cfg),[{who:'the Leonberger, 1 of 2',text:'feral; anthro or feral: feral'},{who:'the fox',text:'red fox'}],'w','','quiet'));
-    assert.match(rows[0],/^Requested 1 \(student; the Leonberger, 1 of 2\)/);
+    assert.match(rows[0],/^(?:Requested|Newcomer) 1 \(student; the Leonberger, 1 of 2\)/);
     assert.match(rows[1],/^Requested 2 \(student; the fox\)/);
     checkRow(rows[0],['Leonberger'],'feral');
 });

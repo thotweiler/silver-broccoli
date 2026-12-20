@@ -11,7 +11,7 @@ if (json?.requests?.rows?.person) {
     const c = compileCast(json);
     const ask = (who, text, seed) => {
         const out = c.render(seededRandom(seed), { player: 'James' }, { message: `${who}: ${text}`, encounterPool: 'full', requested: [{ who, text }] });
-        return out.split('\n').find(l => /^Requested 1/.test(l));
+        return out.split('\n').find(l => /^(?:Requested|Newcomer) 1/.test(l));
     };
     const rows = n => {
         const all = [];

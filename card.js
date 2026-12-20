@@ -327,7 +327,8 @@ export function sizeBody(compiled, heading, name, player) {
     } catch {
         return null;
     }
-    const line = String(out || '').split('\n').find(l => /^Requested 1\b/.test(l));
+    const first = `${compiled.requestLabel || 'Requested'} 1`;
+    const line = String(out || '').split('\n').find(l => l.startsWith(first) && /[\s(:]/.test(l.charAt(first.length)));
     const row = line && !/MISMATCH/.test(line) ? parseRows(line)[0] : null;
     const body = row?.fields.get(size.form === 'anthro' ? 'Anthro' : 'Feral');
     const got = body && headingSize(`${size.form} ${body.split(';')[0]}`);
