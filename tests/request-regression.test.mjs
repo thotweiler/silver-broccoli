@@ -1440,3 +1440,37 @@ test('a rank-up prints draw orders for new looks, powers and battle powers of th
     assert.throws(()=>compileCast({format:'cast-generator/1',id:'bad',generators:{},layout:['x'],
         rowResolution:{version:1,rankUp:{trigger:'x',draws:[{label:'a',match:'a',parts:{Looks:['nope','nope']}}]}}}),/parts\.Looks/);
 });
+
+// ---- A year asked for always reaches the row (1.35.1) ----
+const FOUR_FRESHMEN='Out of character instructions: for this RP, my roommate lottery assignment is a 4 bedroom cabin with 5 residents. I want you to generate 4 character cards for my roommates. This is all I want you to do this turn. They should all be freshman anthro dogs.';
+const yearOf=p=>[...(p.contains.standingAge||[]),...(p.contains.facultyStandingAge||[])].join('|');
+test('a year the reader wrote only in the label is his, like one written after it',()=>{
+    for(const who of ['freshman roommate # of 4','freshman # of 4','roommate # of 4 (freshman)',"Player's freshman roommate # of 4"])for(const seed of seeds.slice(0,8)){
+        const rows=requested(rollRead(compiled,[1,2,3,4].map(i=>({who:who.replace('#',i),text:'species: dog; anthro; student'})),seed));
+        assert.equal(rows.length,4,who);
+        for(const r of rows){assert.match(r,/Standing: freshman/,who+'\n'+r);assert.match(field(r,'Default'),/^anthro (rottweiler|Leonberger)$/);}
+    }
+    const one=(who,text)=>compiled.readEach([{who,text}],'Player')[0];
+    // the description comes first, and a role it gives isn't changed by the label
+    const cfg=fixture();
+    cfg.requests.fields.push({match:'\\bsophomores?\\b',tier:'student',contains:{standingAge:'sophomore',roommateStandingAge:'sophomore'}});
+    assert.equal(yearOf(compileCast(cfg).readEach([{who:'freshman roommate',text:'species: dog; sophomore'}],'Player')[0]),'sophomore');
+    assert.equal(one('the freshman','species: dog; professor').tier,'faculty');
+    assert.equal(yearOf(one('the freshman','species: dog; professor')),'');
+    // someone else's year in the label, or a year ruled out, is not his
+    for(const who of ["the freshman's roommate",'roommate of the freshman','non-freshman roommate'])assert.equal(yearOf(one(who,'species: dog; anthro')),'',who);
+    // a roommate the message gives no year still rolls one, as a student
+    assert.equal(one('roommate 1 of 4','species: dog; anthro').tier,'student');
+    assert.equal(yearOf(one('roommate 1 of 4','species: dog; anthro')),'');
+});
+test('"my roommate lottery assignment is a cabin with 5 residents" brings in nobody besides the four roommates',()=>{
+    for(const seed of seeds.slice(0,8)){
+        const rows=requested(compiled.render(seededRandom(seed),{player:'Player'},{message:FOUR_FRESHMEN}));
+        assert.equal(rows.length,4,rows.join('\n'));
+        for(const r of rows){assert.match(r,/Standing: freshman/);assert.match(field(r,'Default'),/^anthro (rottweiler|Leonberger)$/);}
+    }
+    assert.equal(compiled.read('My roommate lottery assignment came in the mail.','Player').length,0);
+    assert.equal(compiled.read('My roommate assignment is a cabin with 4 other students.','Player').length,4);
+    assert.equal(compiled.read('My new roommate walks in.','Player').length,1);
+    assert.equal(compiled.read('Two roommates walk in.','Player').length,2);
+});
