@@ -642,6 +642,13 @@ function compileRequests(spec, defs, noteRefs) {
     ];
     const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
     const clauseStart = /(?:^|[,;:(—–]|\b(?:and|but|while|whereas|though|although|that|so|because|since|as|then)\b)[\s*_(]*/gi;
+    // "my roommate lottery assignment", "the roommate agreement": the word says what kind of lottery or
+    // paper it is and brings nobody in. A home it gives the player ("my roommate lottery assignment is
+    // a cabin with 5 residents") counts him among its residents.
+    const personWord = `(?<![\\w'’-])(?:${[...(spec.people || []), ...Object.values(spec.tiers || {}).flat()].map(escapeRe).join('|') || '(?!)'})`;
+    const paperwork = "\\s+(?:housing\\s+)?(?:lottery|lotteries|assignments?|agreements?|contracts?|notices?|notifications?|arrangements?|placements?|questionnaires?|surveys?|applications?)(?![\\w'’-])";
+    const aboutPeople = new RegExp(`${personWord}(?=${paperwork})`, 'gi');
+    const homeOf = new RegExp(`(\\b(?:my|our)\\s+(?:[\\w'’-]+\\s+){0,3}?${personWord}${paperwork}[^.!?;\\n]*?\\b(?:two|three|four|five|six|[2-6])\\s+(?:residents|occupants|tenants|people|students))(?![\\w'’-])(?!\\s*,?\\s*\\(?(?:and\\s+)?(?:including|counting|excluding|besides|other|not|with\\s+(?:me|myself|us))\\b)`, 'gi');
     const pluralPeople = [...(spec.people || []), ...Object.values(spec.tiers || {}).flat(), ...(spec.forms ? Object.values(spec.forms).flat() : [])]
         .filter(w => /[^s]s$/i.test(w));
     // "the taller and fatter roommates", "my roommates": plural people already met, not new ones
@@ -733,7 +740,7 @@ function compileRequests(spec, defs, noteRefs) {
         };
         // a numbered list item ("1. An anthro Samoyed") is a list item, not a sentence ending after "1."
         // "Out of character:" talks about the message, not a character in it
-        for (const sentence of String(message).replace(/<(scene-task|player-pose)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '\n').replace(/\b(?:out[\s-]+of|in)[\s-]+character\b|\bOOC\b/gi, m => ' '.repeat(m.length)).replace(/^([ \t]*)\(?\d{1,2}[.)][ \t]+/gm, '$1- ').split(/(?<=[.!?;][*_)"”’']*)\s+|\n+/)) {
+        for (const sentence of String(message).replace(/<(scene-task|player-pose)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '\n').replace(/\b(?:out[\s-]+of|in)[\s-]+character\b|\bOOC\b/gi, m => ' '.repeat(m.length)).replace(homeOf, '$1 including me').replace(aboutPeople, m => ' '.repeat(m.length)).replace(/^([ \t]*)\(?\d{1,2}[.)][ \t]+/gm, '$1- ').split(/(?<=[.!?;][*_)"”’']*)\s+|\n+/)) {
             if (!sentence.trim()) continue;
             // who this sentence brings up
             let anchors = [];
@@ -1258,6 +1265,21 @@ function compileRequests(spec, defs, noteRefs) {
                 for (const [k, v] of Object.entries(q.contains)) for (const x of v) if (!(p.contains[k] ??= []).includes(x)) {
                     p.contains[k].push(x);
                     ((p.loose ??= {})[k] ??= []).push(x);
+                }
+            }
+            // A year or role the reader wrote only in the label ("freshman roommate 4 of 4") is his as
+            // much as one written after it. Someone else's in the label ("the freshman's roommate",
+            // "roommate of the freshman") isn't, and what the description says comes first.
+            if (label && !labelNames.length) {
+                const his = label.replace(/\b\d+\s+of\s+\d+\b/gi, ' ').replace(/\bnon[\s-]+[\w'’-]+/gi, ' ').replace(/^.*(?:['’]s|s['’])(?=\s|$)/i, ' ')
+                    .replace(/\b(?:of|for|with|to|from|by|beside|behind|near|next to|and)\b[\s\S]*$/i, ' ').replace(/\s+/g, ' ').trim();
+                const standingKeys = spec.ageBounds?.listGenerators || [];
+                const standingOf = q => standingKeys.flatMap(k => (q.contains[k] || []).filter(v => !/^age \d+$/i.test(v)).map(v => [k, v]));
+                const said = standingOf(p).length > 0;
+                for (const q of his ? read(his, player) : []) {
+                    if (p.tier && q.tier && p.tier !== q.tier) continue;
+                    p.tier ??= q.tier;
+                    if (!said) for (const [k, v] of standingOf(q)) if (!(p.contains[k] ??= []).includes(v)) p.contains[k].push(v);
                 }
             }
             for (const [k, v] of Object.entries(p.add)) p.add[k] = [...new Set(v)];
