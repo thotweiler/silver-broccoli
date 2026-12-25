@@ -5,6 +5,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
 import { readSystem, parseRead, readPrompt } from './read.js';
 import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, stripCards, withPlayerName, rollInPrompt } from './card.js';
+import { replyInReasoning } from './rescue.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -462,6 +463,44 @@ function keptCarded() {
     meta[MODULE] ??= {};
     if (!Array.isArray(meta[MODULE].carded)) meta[MODULE].carded = [];
     return meta[MODULE].carded;
+}
+
+// A reply that came back empty because the model wrote it inside its reasoning goes into the chat, the
+// notes staying in the reasoning. SillyTavern's regex scripts run on it as on any reply.
+async function replyOutOfReasoning(id, type) {
+    try {
+        if (type === 'impersonate' || type === 'first_message' || type === 'command') return;
+        const c = ctx();
+        const msg = c.chat?.[id];
+        if (!msg || msg.is_user || msg.is_system || !['', '...'].includes(String(msg.mes ?? '').trim())) return;
+        const found = replyInReasoning(msg.extra?.reasoning);
+        if (!found) return;
+        let text = found.reply;
+        try {
+            const { getRegexedString, regex_placement } = await import('/scripts/extensions/regex/engine.js');
+            text = getRegexedString(text, regex_placement.AI_OUTPUT);
+        } catch (e) {
+            console.warn('[Cast Generator] regex scripts did not run on a reply taken out of the reasoning', e);
+        }
+        if (!text.trim()) return;
+        msg.mes = text;
+        msg.extra.reasoning = found.notes;
+        if (Array.isArray(msg.swipes) && Number.isInteger(msg.swipe_id) && msg.swipe_id < msg.swipes.length) {
+            msg.swipes[msg.swipe_id] = text;
+            const info = msg.swipe_info?.[msg.swipe_id];
+            if (info?.extra) info.extra.reasoning = found.notes;
+        }
+        if (document.querySelector(`.mes[mesid="${id}"]`)) c.updateMessageBlock?.(id, msg);
+        await c.saveChat?.();
+        console.debug('[Cast Generator] moved a reply out of the reasoning');
+    } catch (e) {
+        console.error('[Cast Generator] moving a reply out of the reasoning failed', e);
+    }
+}
+
+async function replyReceived(id, type) {
+    await replyOutOfReasoning(id, type);
+    await cardsReceived(id, type);
 }
 
 async function cardsReceived(id, type) {
@@ -1211,7 +1250,7 @@ jQuery(async () => {
         if (event) eventSource.on(event, generationFinished);
     }
     eventSource.on(eventTypes.CHAT_COMPLETION_PROMPT_READY, noteSent);
-    if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, cardsReceived);
+    if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, replyReceived);
     if (eventTypes.CHAT_CHANGED) eventSource.on(eventTypes.CHAT_CHANGED, () => { applyLock(); drawList(); });
     jQuery(document).on('input', '#experimental_macro_engine', () => setTimeout(registerAll));
 });
