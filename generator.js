@@ -1195,6 +1195,13 @@ function compileRequests(spec, defs, noteRefs) {
             let one = ownText.replace(formLeadIn, '')
                 .replace(/\s*[\n;]+\s*|[.!?]+(?=\s|$)/g, ', ').replace(/(?:,\s*)+$/, '').trim();
             let found = one ? read(one, player) : [];
+            // Traits with no species, form or role beside them ("favorite kinks: burping") have nobody to
+            // belong to in the message's own grammar. Here they are his, so they are read as someone's.
+            if (one && !found.length && spec.people?.length) {
+                const his = `${spec.people[0]}, ${one}`;
+                found = read(his, player);
+                if (found.length) one = his;
+            }
             // The label is who he is in the message's own words ("the dark energy cheetah"), so its
             // words are read with the description whenever its species agrees with the description's
             // or the description names none: "maximum void cosmic cat" for "the cheetah" is a

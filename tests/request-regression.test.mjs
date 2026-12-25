@@ -1474,3 +1474,30 @@ test('"my roommate lottery assignment is a cabin with 5 residents" brings in nob
     assert.equal(compiled.read('My new roommate walks in.','Player').length,1);
     assert.equal(compiled.read('Two roommates walk in.','Player').length,2);
 });
+
+// ---- A trait asked for without a species, form or role still reaches the row (1.37.1) ----
+test('traits are read when they are all the message says about him',()=>{
+    const cfg=fixture();
+    cfg.generators.interests={type:'choose',count:1,items:['chess','hiking','painting']};
+    cfg.requests.tagFields={interests:{mode:'append',patterns:['\\binterests?\\s*:\\s*([^.!?;\\n]+)','\\binto\\s+([^.!?;\\n]+)'],aliases:{hikes:'hiking'}}};
+    cfg.requests.rows=Object.fromEntries(Object.entries(cfg.requests.rows).map(([k,v])=>[k,v+' | Interests: {interests}']));
+    const c=compileCast(cfg);
+    for(const text of ['interests: hiking','into hiking','male; interests: hikes'])for(const seed of seeds)
+        assert.match(field(requested(rollRead(c,[{who:'the guy',text}],seed))[0],'Interests'),/\bhiking\b/,text);
+    // he is still one person, with whatever the message leaves out rolled for him
+    const p=c.readEach([{who:'the guy',text:'interests: hiking'}],'Player');
+    assert.equal(p.length,1);
+    assert.equal(p[0].tier,null);
+    assert.ok(!p[0].species.names&&!p[0].species.forms);
+    // nothing the dice know about him: nothing added
+    assert.deepEqual(c.readEach([{who:'the guy',text:'carrying a box'}],'Player')[0].add,{});
+});
+if(process.env.CAST_FILE)test('exported cast: a kink asked for is his with or without a species or form',()=>{
+    const cast=JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'));
+    if(!cast.generators?.anthroKinks||!cast.requests?.tagFields?.anthroKinks)return;
+    const c=compileCast(cast),kinks=Object.keys(cast.generators.anthroKinks.items).filter(k=>k in cast.generators.feralKinks.items);
+    for(const k of kinks)for(const text of [`favorite kinks: ${k}`,`into ${k}`])for(const seed of seeds.slice(0,3)){
+        const r=c.render(seededRandom(seed),{player:'Player'},{message:'',encounterPool:'quiet',requested:[{who:'the guy',text}]}).split('\n').find(s=>/^(?:Requested|Newcomer) 1/.test(s));
+        assert.ok(field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'').includes(k),text+'\n'+field(r,'Favorite kinks'));
+    }
+});
