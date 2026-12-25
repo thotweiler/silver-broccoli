@@ -44,6 +44,24 @@ files and stays until you delete it.
   Manager profile. A fast, cheap model is plenty; the narrator's own model with high reasoning
   works too, but adds its thinking time to every reply.
 
+### Requests for cards alone (1.37.0)
+
+The dice hold nearly all of a character card, so a message that asks for nothing else is answered from
+a small prompt of its own: the new rows, the card form the preset already gives its narrator (its
+`<npc>` block that starts with `Row: [`, and the lines about cards right after it), the character
+card's description and scenario, and the message. That takes the place of the whole preset for that one
+reply. The model writes only what a row can't give (Current status, Appearance, History), the dice fill
+in the rest, and the cards go to the chat's lorebook as always. Streaming, swipes, Stop and regex
+scripts work as in any reply, and the last `<state>` block is carried on under the cards.
+
+- A message counts when the AI that reads requests marks it `CARDS ONLY`, or when it says so itself: out
+  of character, asks for cards, and says that's all it wants. A message with a scene in it gets the
+  whole preset. So does one asking for somebody the dice couldn't roll, and any preset with no card form.
+- A card that comes back missing, cut off or as stray characters is asked for once more, by itself. If
+  that fails too, the card is made from what the dice hold and a warning says so. A card asked for along
+  with a scene and left out of the reply is asked for the same way.
+- **Last roll** shows how large the latest card request was and what it took the place of.
+
 ### Replies left in the reasoning
 
 When a reply comes back empty because the model wrote it inside its reasoning, after the preset's
@@ -180,7 +198,8 @@ With **AI reads requests** on, SillyTavern runs the extension before it builds e
 extension sends your newest message (and the Present line of the last `<state>` block, if there is
 one) to the AI with one question: which new characters does this message ask for? The AI answers
 with one line per person, a label for who he is and everything the message says about him, or
-`NONE`. Each line becomes one Requested row, rolled from what the line says with everything else
+`NONE`. A message that asks for character cards and nothing else also gets the line `CARDS ONLY`
+(see "Requests for cards alone"). Each line becomes one Requested row, rolled from what the line says with everything else
 random; a person asked for with nothing said about him gets a row with everything rolled. The AI
 writes each trait it names as the trait, a colon and your words ("temperament: grumpy"), so the
 cast's tag fields catch it: a trait the cast rolls as a list (`append` mode: interests, favorite
