@@ -44,6 +44,13 @@ files and stays until you delete it.
   Manager profile. A fast, cheap model is plenty; the narrator's own model with high reasoning
   works too, but adds its thinking time to every reply.
 
+### Replies left in the reasoning
+
+When a reply comes back empty because the model wrote it inside its reasoning, after the preset's
+line `Notes done.`, the extension moves it into the chat (1.36.0). The planning notes stay in the
+reasoning, and cards and the state block are then handled as in any reply. A reply that arrived
+normally is never touched, and neither is reasoning where the model is still arguing over a draft.
+
 ### Built-in casts
 
 A cast listed in `casts/index.json` loads for everyone who installs this copy of the extension.
