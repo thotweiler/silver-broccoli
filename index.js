@@ -3,9 +3,10 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
-import { readSystem, parseRead, readPrompt } from './read.js';
-import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, stripCards, withPlayerName, rollInPrompt } from './card.js';
+import { readSystem, parseRead, readPrompt, saidCardsOnly } from './read.js';
+import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, withPlayerName, rollInPrompt } from './card.js';
 import { replyInReasoning } from './rescue.js';
+import { asksForCards, onlyCards, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, stateBlock, carryState, withCards, historyText } from './bare.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -33,11 +34,18 @@ function generationStarted(type, params, dryRun) {
     if (!dryRun) {
         generationType = type;
         generationEvent = promptEventCount;
+        cardJob = null;
+        stopped = false;
     }
     applyLock();
     registerAll();
 }
 function generationFinished() { generationType = undefined; }
+// The cards this reply was asked for, once its prompt has gone out: { bare, rows, form, cfg, message }.
+let cardJob = null;
+let lastCardRequest = '';
+let stopped = false;
+function generationStopped() { stopped = true; }
 
 const ctx = () => SillyTavern.getContext();
 
@@ -47,7 +55,7 @@ const ctx = () => SillyTavern.getContext();
 // with what he said about that person fixed and everything else rolled. Talk about people already
 // there ("you guys stink") asks for nobody, so it rolls nothing.
 const READ_TIMEOUT = 180000;
-/** player message -> { people: [{who, text}] } */
+/** player message -> { people: [{who, text}], cardsOnly } */
 const readCache = new Map();
 let readStatus = null;
 let readingNow = false;
@@ -68,6 +76,8 @@ function withTimeout(promise, ms) {
         .finally(() => clearTimeout(timer));
 }
 
+const readAnswer = answer => ({ people: parseRead(answer), cardsOnly: saidCardsOnly(answer) });
+
 async function askToRead(message, type, cast) {
     const c = ctx();
     const player = c.name1 || 'the player';
@@ -80,9 +90,9 @@ async function askToRead(message, type, cast) {
         if (s.readProfile && svc) {
             const res = await withTimeout(svc.sendRequest(s.readProfile, [{ role: 'system', content: system }, { role: 'user', content: prompt }], 4000,
                 { stream: false, extractData: true, includePreset: false, includeInstruct: false }), READ_TIMEOUT);
-            return parseRead(typeof res === 'string' ? res : res?.content);
+            return readAnswer(typeof res === 'string' ? res : res?.content);
         }
-        return parseRead(await withTimeout(c.generateRaw({ systemPrompt: system, prompt, responseLength: 4000 }), READ_TIMEOUT));
+        return readAnswer(await withTimeout(c.generateRaw({ systemPrompt: system, prompt, responseLength: 4000 }), READ_TIMEOUT));
     } finally {
         readingNow = false;
     }
@@ -101,8 +111,8 @@ async function readRequests(chat, contextSize, abort, type) {
     readStatus = { state: 'reading' };
     drawStatus();
     try {
-        const people = await askToRead(message, type, cast);
-        readCache.set(message, { people });
+        const { people, cardsOnly } = await askToRead(message, type, cast);
+        readCache.set(message, { people, cardsOnly });
         while (readCache.size > 40) readCache.delete(readCache.keys().next().value);
         readStatus = { state: 'done', people };
     } catch (e) {
@@ -397,7 +407,139 @@ function noteSent(data) {
             match: !valid ? 'unexpected prompt event payload' : exact ? 'exact match' : formatted ? 'whitespace-normalized match' : suppressed ? 'intentionally suppressed (Encounter pool: quiet)' : 'no matching nonempty roll' });
         if (sent) lastSent.set(id, {text: sent, time, event: promptEventCount});
     }
+    if (valid) noteCardJob(chat, text);
     drawStatus();
+}
+
+// ---- Card requests ----------------------------------------------------------------------------
+// A message that asks for nothing but character cards is answered from a small prompt of its own (the
+// rows, the preset's card form, the setting and the message) in place of the narrator's whole preset.
+// Everything else about the reply stays SillyTavern's: streaming, swipes, stopping, regex scripts.
+const storyBefore = id => {
+    const chat = ctx().chat || [];
+    const from = Number.isInteger(id) ? id - 1 : chat.length - 1;
+    let state = '';
+    const cards = [];
+    for (let i = from; i >= 0; i--) {
+        const m = chat[i];
+        if (!m || m.is_user || m.is_system) continue;
+        state ||= stateBlock(m.mes);
+        cards.push(...cardTexts(m.mes));
+    }
+    return { state, cards };
+};
+
+function cardMessages(job, rows) {
+    const c = ctx();
+    const player = c.name1 || 'the player';
+    let fields = {};
+    try { fields = c.getCharacterCardFields?.() ?? {}; } catch { /* no character open */ }
+    const chat = c.chat || [];
+    const { state, cards } = storyBefore(chat.at(-1)?.is_user ? chat.length : chat.length - 1);
+    return cardRequest({ rows, form: job.form, cfg: job.cfg, player, message: job.message,
+        setting: [fields.description, fields.scenario].filter(Boolean).join('\n\n'), story: storyFor(job.message, state, cards, player) });
+}
+
+function noteCardJob(chat, text) {
+    try {
+        if (['quiet', 'impersonate', 'continue'].includes(generationType)) return;
+        const s = settings();
+        const cast = casts.get(s.activeId);
+        const cfg = cast?.json.card;
+        const sent = lastSent.get(s.activeId);
+        if (!cfg?.lines?.length || !cast.compiled.takesRequests || sent?.event !== promptEventCount) return;
+        const message = lastPlayerMessage();
+        if (!asksForCards(message)) return;
+        const label = cast.compiled.requestLabel || 'Requested';
+        const rows = parseRows(sent.text).filter(r => r.label.startsWith(label + ' '));
+        const form = cardForm(text);
+        if (!rows.length || !form) return;
+        const read = readCache.get(message);
+        // Someone the dice couldn't roll as asked needs the narrator's own rules for that, so the whole preset goes out.
+        const bare = (read?.cardsOnly || onlyCards(message)) && (!read?.people || rows.length >= read.people.length);
+        cardJob = { bare, rows, form, cfg, message };
+        lastCardRequest = `${rows.length} asked for along with other things, so the whole preset went out (${text.length.toLocaleString('en-US')} characters)`;
+        if (!bare) return;
+        const { system, prompt } = cardMessages(cardJob, rows);
+        chat.splice(0, chat.length, { role: 'system', content: system }, { role: 'user', content: prompt });
+        lastCardRequest = `cards only: ${(system.length + prompt.length).toLocaleString('en-US')} characters sent in place of ${text.length.toLocaleString('en-US')}`;
+        console.debug(`[Cast Generator] ${lastCardRequest}`);
+    } catch (e) {
+        console.error('[Cast Generator] making a card request bare failed', e);
+    }
+}
+
+async function askForCards(job, rows) {
+    const { system, prompt } = cardMessages(job, rows);
+    readingNow = true;
+    try {
+        return cardsIn(await withTimeout(ctx().generateRaw({ systemPrompt: system, prompt }), READ_TIMEOUT), rows, job.form, job.cfg);
+    } finally {
+        readingNow = false;
+    }
+}
+
+// Every row a card request rolled gets its card: from the reply, from the reasoning if the model left it
+// there, or from asking once more for just the ones missing. A card nobody wrote still gets what the dice hold.
+async function cardsAsked(id, type, job) {
+    try {
+        if (!job || type === 'impersonate' || type === 'first_message' || type === 'command' || type === 'continue') return;
+        const c = ctx();
+        const msg = c.chat?.[id];
+        if (!msg || msg.is_user || msg.is_system) return;
+        const { rows, form, cfg, bare } = job;
+        const text = String(msg.mes ?? '');
+        let cards = cardsIn(text, rows, form, cfg, { loose: bare });
+        // In a reply with prose of its own, a card the narrator did write is his, whatever is in it.
+        const names = cardTexts(text).map(x => x.name.toLowerCase());
+        const wrote = r => new RegExp(`<npc>\\s*Row:[ \\t]*${r.label}\\b(?=[\\s\\S]*?</npc>)`, 'i').test(text) || names.includes(String(r.fields.get('Name')).toLowerCase());
+        const missing = () => rows.filter(r => !cards.has(r.label) && (bare || !wrote(r)));
+        if (bare) for (const [k, v] of cardsIn(msg.extra?.reasoning, missing(), form, cfg, { loose: false })) cards.set(k, v);
+        const before = new Set(cards.keys());
+        if (missing().length && stopped) return;
+        if (missing().length) {
+            const n = missing().length;
+            const note = toastr.info(`The reply came without ${n === 1 ? 'a card' : `${n} cards`} you asked for, so the AI is being asked again for just that.`, 'Cast Generator', { timeOut: 0, extendedTimeOut: 0 });
+            try {
+                for (const [k, v] of await askForCards(job, missing())) cards.set(k, v);
+            } catch (e) {
+                console.error('[Cast Generator] asking again for cards failed', e);
+            } finally {
+                toastr.clear?.(note);
+            }
+            // The chat moved on while it was writing: leave it alone.
+            if (c.chat?.[id] !== msg || String(msg.mes ?? '') !== text) return;
+            const bareRows = missing();
+            for (const r of bareRows) cards.set(r.label, diceOnly(r));
+            if (bareRows.length) toastr.warning(`The AI never wrote the look and history for ${bareRows.map(r => r.fields.get('Name')).join(', ')}, so ${bareRows.length === 1 ? 'his card holds' : 'their cards hold'} only what the dice rolled. Swipe for a new reply.`, 'Cast Generator');
+        }
+        let out;
+        if (bare) {
+            const mine = rows.filter(r => cards.has(r.label));
+            const status = r => cards.get(r.label).find(w => /^current status$/i.test(w.label))?.value || r.note;
+            const state = stateBlock(text) || storyBefore(id).state;
+            out = [...mine.map(r => shortCard(r, cards.get(r.label))), carryState(state, mine.map(r => ({ name: r.fields.get('Name'), status: status(r) })))].filter(Boolean).join('\n\n');
+        } else {
+            const added = rows.filter(r => cards.has(r.label) && !before.has(r.label) && !wrote(r));
+            if (!added.length) return;
+            out = withCards(text, added.map(r => shortCard(r, cards.get(r.label))));
+        }
+        if (out !== text) putReply(id, msg, out);
+    } catch (e) {
+        console.error('[Cast Generator] getting the cards asked for failed', e);
+    }
+}
+
+/** A message's text replaced, on its swipe and on screen too. */
+function putReply(id, msg, text, reasoning) {
+    msg.mes = text;
+    if (reasoning !== undefined) msg.extra.reasoning = reasoning;
+    if (Array.isArray(msg.swipes) && Number.isInteger(msg.swipe_id) && msg.swipe_id < msg.swipes.length) {
+        msg.swipes[msg.swipe_id] = text;
+        const info = msg.swipe_info?.[msg.swipe_id];
+        if (reasoning !== undefined && info?.extra) info.extra.reasoning = reasoning;
+    }
+    if (document.querySelector(`.mes[mesid="${id}"]`)) ctx().updateMessageBlock?.(id, msg);
 }
 
 function rollReport(id) {
@@ -420,6 +562,7 @@ function rollReport(id) {
     if (a?.error) lines.push('Generator error: ' + a.error);
     if (p?.time) lines.push('Prompt time: ' + p.time);
     if (p?.messages != null) lines.push('Prompt messages: ' + p.messages);
+    if (lastCardRequest) lines.push('Latest card request: ' + lastCardRequest);
     const read = readCache.get(lastPlayerMessage());
     if (settings().aiRead && cast?.compiled.takesRequests) {
         lines.push('\n--- AI READING OF YOUR LAST MESSAGE ---\n' + (!read ? '(not read yet)' : read.people.length
@@ -483,14 +626,7 @@ async function replyOutOfReasoning(id, type) {
             console.warn('[Cast Generator] regex scripts did not run on a reply taken out of the reasoning', e);
         }
         if (!text.trim()) return;
-        msg.mes = text;
-        msg.extra.reasoning = found.notes;
-        if (Array.isArray(msg.swipes) && Number.isInteger(msg.swipe_id) && msg.swipe_id < msg.swipes.length) {
-            msg.swipes[msg.swipe_id] = text;
-            const info = msg.swipe_info?.[msg.swipe_id];
-            if (info?.extra) info.extra.reasoning = found.notes;
-        }
-        if (document.querySelector(`.mes[mesid="${id}"]`)) c.updateMessageBlock?.(id, msg);
+        putReply(id, msg, text, found.notes);
         await c.saveChat?.();
         console.debug('[Cast Generator] moved a reply out of the reasoning');
     } catch (e) {
@@ -499,11 +635,17 @@ async function replyOutOfReasoning(id, type) {
 }
 
 async function replyReceived(id, type) {
-    await replyOutOfReasoning(id, type);
-    await cardsReceived(id, type);
+    // This reply's own dice and card request, taken before anything is waited for.
+    const sent = lastSent.get(settings().activeId);
+    const rows = sent && sent.event > generationEvent ? parseRows(sent.text) : [];
+    const job = cardJob;
+    cardJob = null;
+    if (!job?.bare) await replyOutOfReasoning(id, type);
+    await cardsAsked(id, type, job);
+    await cardsReceived(id, type, rows);
 }
 
-async function cardsReceived(id, type) {
+async function cardsReceived(id, type, rows) {
     try {
         if (type === 'impersonate' || type === 'first_message' || type === 'command') return;
         const c = ctx();
@@ -513,8 +655,6 @@ async function cardsReceived(id, type) {
         if (!cfg || !s.enabled || s.disabled.includes(s.activeId)) return;
         const msg = c.chat?.[id];
         if (!msg || msg.is_user || msg.is_system) return;
-        const sent = lastSent.get(s.activeId);
-        const rows = sent && sent.event > generationEvent ? parseRows(sent.text) : [];
         const kept = keptRows();
         const before = String(msg.mes || '');
         let { text, filled, missing } = expandCards(before, rows, kept, cfg);
@@ -565,11 +705,7 @@ async function cardsReceived(id, type) {
         }
         const listNames = Object.keys(lists);
         for (const n of listNames.slice(0, Math.max(0, listNames.length - KEPT_ROWS))) delete lists[n];
-        if (text !== before) {
-            msg.mes = text;
-            if (Array.isArray(msg.swipes) && Number.isInteger(msg.swipe_id) && msg.swipe_id < msg.swipes.length) msg.swipes[msg.swipe_id] = text;
-            if (document.querySelector(`.mes[mesid="${id}"]`)) c.updateMessageBlock?.(id, msg);
-        }
+        if (text !== before) putReply(id, msg, text);
         if (text !== before || rows.length) await c.saveChat?.();
         for (const ref of missing) {
             toastr.warning(`A card in this reply names the row "${ref}", which isn't in this reply's dice or a row kept from an earlier one, so it was left as the narrator wrote it.`, 'Cast Generator');
@@ -590,15 +726,15 @@ let storedKey = '';
 async function cardsOutOfHistory(chat) {
     try {
         if (!settings().cardBook || !Array.isArray(chat)) return;
-        const withCards = chat.map((m, i) => [i, m]).filter(([, m]) => !m?.is_user && /<npc>/i.test(String(m?.mes || '')) && cardTexts(m.mes).length);
-        if (!withCards.length) return;
-        const all = withCards.map(([, m]) => m.mes).join('\n');
+        const carrying = chat.map((m, i) => [i, m]).filter(([, m]) => !m?.is_user && /<npc>/i.test(String(m?.mes || '')) && cardTexts(m.mes).length);
+        if (!carrying.length) return;
+        const all = carrying.map(([, m]) => m.mes).join('\n');
         const key = cardTexts(all).map(c => c.name + ':' + c.body.length).join('|');
         if (key !== storedKey) {
             if (!await storeCards(all)) return;
             storedKey = key;
         }
-        for (const [i, m] of withCards) chat[i] = { ...m, mes: stripCards(m.mes) };
+        for (const [i, m] of carrying) chat[i] = { ...m, mes: historyText(m.mes, cardTexts(m.mes).map(x => x.name)) };
     } catch (e) {
         console.error('[Cast Generator] taking cards out of the history failed', e);
     }
@@ -1249,6 +1385,7 @@ jQuery(async () => {
     for (const event of [eventTypes.GENERATION_ENDED, eventTypes.GENERATION_STOPPED, eventTypes.CHAT_CHANGED]) {
         if (event) eventSource.on(event, generationFinished);
     }
+    if (eventTypes.GENERATION_STOPPED) eventSource.on(eventTypes.GENERATION_STOPPED, generationStopped);
     eventSource.on(eventTypes.CHAT_COMPLETION_PROMPT_READY, noteSent);
     if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, replyReceived);
     if (eventTypes.CHAT_CHANGED) eventSource.on(eventTypes.CHAT_CHANGED, () => { applyLock(); drawList(); });

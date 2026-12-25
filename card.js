@@ -54,7 +54,7 @@ export function rowFromLine(line) {
 }
 
 /** The lines inside one card, in order, continuation lines joined to the line above. */
-function cardLines(body) {
+export function cardLines(body) {
     const out = [];
     for (const raw of String(body).split('\n')) {
         if (!raw.trim()) continue;
