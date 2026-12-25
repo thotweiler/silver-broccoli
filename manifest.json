@@ -7,6 +7,6 @@
     "generate_interceptor": "castgenReadRequests",
     "css": "style.css",
     "author": "James",
-    "version": "1.37.0",
+    "version": "1.37.1",
     "homePage": ""
 }
