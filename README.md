@@ -208,6 +208,10 @@ kinks, temperament…) gets yours added to the rolled ones, and one it rolls as 
 message says about him ("a guy who's into chess"), with no species, form or role (1.37.1).
 "Three extra kinks on top of what's rolled" is that same list: the row has its ordinary count of rolled
 kinks and yours besides, all different, however the AI words the list (1.38.0).
+What your message shows counts like what it names: a man walking past in a loaded diaper has diaper play among
+his favorites, and one strumming a guitar has it among his interests. The AI is given the cast's own names for the
+favorite kinks to write them by, and a kind of play or a diaper it leaves in its description is picked up from
+there (1.38.2).
 
 What you give to "one of them" or "two of them" without saying which goes on a line of its own
 (`ANY 1 OF [roommate 1 of 3] [roommate 2 of 3] [roommate 3 of 3]: favorite kinks: …`). The dice pick who
@@ -370,8 +374,10 @@ limits for height and weight for undergraduates", "max undergrad height and weig
 fattest undergrad possible", "as big as they come" (tall/height is height, fat/heavy/weight is weight,
 big/size is both). `words` lets a cast give its own size words
 a bound (`[{"match": "(?:quite\\s+)?fat", "pct": {"wAbove": 0.5}}]` makes "quite fat" heavier than the
-median), with `pct` (`hAbove`, `hBelow`, `wAbove`, `wBelow` as shares) or `hMin`, `hMax`, `wMin`, `wMax`
-(feet and pounds). `populations` names each tier's words for its people
+median, for his own species as well as for everyone; "very fat" or "particularly fat" is the top fifth of his
+species: 1.38.2), with `pct` (`hAbove`, `hBelow`, `wAbove`, `wBelow` as shares) or `hMin`, `hMax`, `wMin`, `wMax`
+(feet and pounds). Huge, big, tall and small have a share of their own where the cast gives them none (1.38.2).
+`populations` names each tier's words for its people
 (`{"student": ["undergraduates", "students"], "faculty": ["professors"]}`); without one the
 person's own tier is used. A share is measured against 400 of that tier's ordinary rows, sampled
 once with a fixed seed, for the form the row comes out as. Rolls then keep to branches and size

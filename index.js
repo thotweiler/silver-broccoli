@@ -90,7 +90,7 @@ const readAnswer = (answer, known) => ({ people: parseRead(answer), shares: said
 async function askToRead(message, type, cast, known) {
     const c = ctx();
     const player = c.name1 || 'the player';
-    const system = readSystem(player, cast?.compiled.readDetails, known);
+    const system = readSystem(player, cast?.compiled.readDetails, known, cast?.compiled.kinks);
     const prompt = readPrompt(message, player, sceneState(type).match(/^Present:[ \t]*(.*)$/im)?.[1]?.trim(), known);
     const s = settings();
     const svc = c.ConnectionManagerRequestService;
