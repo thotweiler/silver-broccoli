@@ -72,9 +72,10 @@ const list = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and 
 
 /**
  * The whole request for these rows: { system, prompt }. setting is the character card's text, story what
- * the reply needs of the story so far (its date, or the state and cards of someone the message names).
+ * the reply needs of the story so far (its date, or the state and cards of someone the message names),
+ * picks the dice's own lines on who got what the message left open to any of them.
  */
-export function cardRequest({ rows, form, cfg, player, message, setting = '', story = '' }) {
+export function cardRequest({ rows, form, cfg, player, message, setting = '', story = '', picks = [] }) {
     const open = new Set(rows.flatMap(r => openLines(form, r, cfg)));
     const lines = form.lines.filter(l => norm(l.label) === 'row' || open.has(l.label));
     const unsettled = ['Standing', 'Age', 'Field'].some(l => open.has(l));
@@ -90,7 +91,7 @@ export function cardRequest({ rows, form, cfg, player, message, setting = '', st
         setting.trim() && `[THE SETTING]\n${setting.trim()}`,
         story.trim() && `[THE STORY SO FAR]\n${story.trim()}`,
         `[${String(player).toUpperCase()}'S MESSAGE]\n"""\n${String(message).trim()}\n"""`,
-        `[THE ROWS]\n${rows.map(r => r.line).join('\n')}`,
+        `[THE ROWS]\n${[...rows.map(r => r.line), ...picks].join('\n')}`,
         `Write ${rows.length === 1 ? 'the card' : `the ${rows.length} cards`} for ${list(rows.map(r => r.label))}.`,
     ].filter(Boolean).join('\n\n');
     return { system, prompt };
