@@ -213,6 +213,8 @@ What you give to "one of them" or "two of them" without saying which goes on a l
 (`ANY 1 OF [roommate 1 of 3] [roommate 2 of 3] [roommate 3 of 3]: favorite kinks: …`). The dice pick who
 gets it on every roll, so a swipe can pick someone else; two such lines go to different people while
 there are any left, and a line under the rows says who was picked (1.38.0).
+That line goes along with a request for cards alone too, and a card the narrator writes with something
+that was asked for another of the new people keeps its own row's line instead (1.38.1).
 
 When the last `<state>` block lists people under Offscreen, the AI gets those lines too, each with the
 kind of person his row makes him, and says first which of them your message meets (`HERE: Ivo Marsh,

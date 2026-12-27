@@ -23,6 +23,8 @@ const errors = [];
 // SillyTavern fills in a prompt more than once per reply (token counts, dry runs), so every fill rolls.
 // Keep the recent rolls and record whichever one actually went out with the request.
 const recentRolls = new Map();
+/** a roll's text -> the people it was asked for, with what the dice gave each: [{ who, text }] */
+const rollPeople = new Map();
 const lastSent = new Map();
 const lastAttempt = new Map();
 const promptStatus = new Map();
@@ -258,7 +260,8 @@ function roll(id) {
         const message = lastPlayerMessage();
         const mode = cast.json.adaptiveDice?.version === 1 ? encounterPool(message, cast.json.adaptiveDice) : 'full';
         const player = ctx().name1 || 'the player';
-        const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: requestedFor(message, cast), context: recentChatText() });
+        const people = requestedFor(message, cast);
+        const rolled = cast.compiled.render(cryptoRandom, { player }, { message, encounterPool: mode, requested: people, context: recentChatText() });
         attempt.suppressed = !rolled && mode === 'quiet';
         attempt.status = rolled ? 'generated' : attempt.suppressed ? 'suppressed (Encounter pool: quiet)' : 'empty result';
         const scene = cast.compiled.scale ? sceneScale(cast, player, rolled) : sceneSizes(cast, player);
@@ -271,8 +274,9 @@ function roll(id) {
         attempt.text = text;
         const list = recentRolls.get(id) ?? [];
         list.push(text);
-        if (list.length > 12) list.shift();
+        if (list.length > 12) rollPeople.delete(list.shift());
         recentRolls.set(id, list);
+        if (people?.length) rollPeople.set(text, people);
         return text;
     } catch (e) {
         attempt.status = 'generator error';
@@ -409,6 +413,18 @@ function unregisterMacro(id) {
 }
 
 const normalizeRoll = text => text.replace(/\s+/g, ' ').trim();
+/** The rows of a roll that went out, each new person's with what the player asked for him. */
+function rowsSent(sent, cast) {
+    const rows = parseRows(sent.text);
+    const people = rollPeople.get(sent.text);
+    const label = (cast?.compiled.requestLabel || 'Requested') + ' ';
+    people?.forEach((p, n) => {
+        const row = rows.find(r => r.label === label + (n + 1));
+        if (row) row.asked = String(p.text ?? '');
+    });
+    return rows;
+}
+
 function noteSent(data) {
     const { chat, dryRun } = data ?? {};
     if (dryRun || data?.dry_run || readingNow) return;
@@ -457,7 +473,7 @@ function cardMessages(job, rows) {
     try { fields = c.getCharacterCardFields?.() ?? {}; } catch { /* no character open */ }
     const chat = c.chat || [];
     const { state, cards } = storyBefore(chat.at(-1)?.is_user ? chat.length : chat.length - 1);
-    return cardRequest({ rows, form: job.form, cfg: job.cfg, player, message: job.message,
+    return cardRequest({ rows, form: job.form, cfg: job.cfg, player, message: job.message, picks: job.picks,
         setting: [fields.description, fields.scenario].filter(Boolean).join('\n\n'), story: storyFor(job.message, state, cards, player) });
 }
 
@@ -472,13 +488,14 @@ function noteCardJob(chat, text) {
         const message = lastPlayerMessage();
         if (!asksForCards(message)) return;
         const label = cast.compiled.requestLabel || 'Requested';
-        const rows = parseRows(sent.text).filter(r => r.label.startsWith(label + ' '));
+        const rows = rowsSent(sent, cast).filter(r => r.label.startsWith(label + ' '));
+        const picks = sent.text.split('\n').filter(l => /^The dice picked /.test(l));
         const form = cardForm(text);
         if (!rows.length || !form) return;
         const read = readCache.get(message);
         // Someone the dice couldn't roll as asked needs the narrator's own rules for that, so the whole preset goes out.
         const bare = (read?.cardsOnly || onlyCards(message)) && (!read?.people || rows.length >= read.people.length);
-        cardJob = { bare, rows, form, cfg, message };
+        cardJob = { bare, rows, form, cfg, message, picks };
         lastCardRequest = `${rows.length} asked for along with other things, so the whole preset went out (${text.length.toLocaleString('en-US')} characters)`;
         if (!bare) return;
         const { system, prompt } = cardMessages(cardJob, rows);
@@ -660,7 +677,7 @@ async function replyOutOfReasoning(id, type) {
 async function replyReceived(id, type) {
     // This reply's own dice and card request, taken before anything is waited for.
     const sent = lastSent.get(settings().activeId);
-    const rows = sent && sent.event > generationEvent ? parseRows(sent.text) : [];
+    const rows = sent && sent.event > generationEvent ? rowsSent(sent, casts.get(settings().activeId)) : [];
     const job = cardJob;
     cardJob = null;
     if (!job?.bare) await replyOutOfReasoning(id, type);

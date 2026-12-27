@@ -130,11 +130,29 @@ function fill(template, row, extra) {
     return missing ? undefined : out;
 }
 
+const items = s => norm(String(s ?? '').replace(/\([^)]*\)/g, ' ')).split(/[;:,.]+|\band\b/).map(x => x.trim()).filter(x => x.length > 2);
+
+/**
+ * Whether a line the narrator wrote for a new person takes something that is someone else's: an item his
+ * own row doesn't have and nobody asked for him, that was asked for another new person of this reply (or
+ * is on that one's row, where he was asked to have something under this label). Rows carry what was asked
+ * for each as `asked`; without it nothing is known, and no.
+ */
+export function takesAnothers(row, label, value, template, rows) {
+    if (row.asked === undefined) return false;
+    const has = (list, item) => list.some(x => x === item || item.startsWith(x + ' ') || x.startsWith(item + ' '));
+    const line = r => items(fill(template, r, {}) ?? '');
+    const his = [...line(row), ...items(row.asked)];
+    const theirs = (rows || []).filter(r => r.asked !== undefined && r.label !== row.label).flatMap(r => [...items(r.asked), ...(norm(r.asked).includes(norm(label)) ? line(r) : [])]);
+    return items(value).some(x => !has(his, x) && has(theirs, x));
+}
+
 /**
  * Rebuilds one card from its row and the narrator's own lines. The narrator's line for a label takes
- * the place of the row's; lines the narrator wrote under labels the card doesn't list stay, at the end.
+ * the place of the row's, unless it takes what is another new person's (rows: everyone this reply's dice
+ * rolled); lines the narrator wrote under labels the card doesn't list stay, at the end.
  */
-export function buildCard(row, written, cfg) {
+export function buildCard(row, written, cfg, rows = []) {
     const lines = cfg.lines || [];
     const aliasOf = new Map();
     for (const [label, , aliases] of lines) {
@@ -147,6 +165,8 @@ export function buildCard(row, written, cfg) {
         const n = norm(w.label);
         if (n === 'row' || !w.label) continue;
         const label = aliasOf.get(n);
+        const template = lines.find(([l]) => l === label)?.[1];
+        if (label && template != null && fill(template, row, { body: '-' }) !== undefined && takesAnothers(row, label, w.value, template, rows)) continue;
         if (label) mine.set(label, w.value);
         else extras.push(w);
     }
@@ -187,7 +207,11 @@ export function expandCards(text, rows, kept, cfg) {
                 const extra = { body: cardBody(row, cfg, standing) };
                 const lacks = cfg.lines.some(([label, template, aliases]) => template != null && fill(template, row, extra) !== undefined
                     && ![label, ...(aliases || [])].some(l => has.has(norm(l))));
-                if (!lacks) row = null;
+                const anothers = () => written.some(w => {
+                    const [label, template] = cfg.lines.find(([l, , a]) => [l, ...(a || [])].some(x => norm(x) === norm(w.label))) || [];
+                    return template != null && fill(template, row, extra) !== undefined && takesAnothers(row, label, w.value, template, rows);
+                });
+                if (!lacks && !anothers()) row = null;
             }
         }
         if (!row) {
@@ -195,7 +219,7 @@ export function expandCards(text, rows, kept, cfg) {
             return whole;
         }
         filled.push(fullName(row) || row.label);
-        return `<npc>\n${buildCard(row, written, cfg)}\n</npc>`;
+        return `<npc>\n${buildCard(row, written, cfg, rows)}\n</npc>`;
     });
     return { text: out, filled, missing };
 }

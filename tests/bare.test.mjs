@@ -98,3 +98,47 @@ test('cards join a reply before its state block, and a message of only cards lea
     assert.equal(historyText(full, ['Rami Mansour']), '[Character cards given here, kept in the lorebook: Rami Mansour]');
     assert.equal(historyText(`*Hi.*\n\n${full}`, ['Rami Mansour']).trim(), '*Hi.*');
 });
+
+// "Pick one to have these in addition to the ones they rolled": the dice pick, and only his card gets them (1.38.1).
+const kinky = { ...cfg, lines: [...cfg.lines, ['Favorite kinks', '{Favorite kinks}']] };
+const threeRows = asked => {
+    const kinks = ['alpha, big bravo and echo (his favorites; into the rest too)', 'golf, hotel and india (his favorites; into the rest too)', 'juliet, kilo, lima, charlie, delta and echo (his favorites; into the rest too)'];
+    const out = parseRows(kinks.map((k, i) => row(i + 1, ['Rami Mansour', 'Isak Lindh', 'Prabin Mainali'][i], `Favorite kinks: ${k} | Standing: freshman | Age: 24 | Field: Forestry`)).join('\n'));
+    if (asked) out.forEach((r, i) => { r.asked = asked[i]; });
+    return out;
+};
+const ASKED = ['species: dog; freshman', 'species: dog; freshman', 'species: dog; freshman; favorite kinks: charlie, delta, echo'];
+const kinksOn = (text, name) => cardTexts(text).find(c => c.name === name).body.match(/^Favorite kinks: (.*)$/m)[1];
+const PICK = 'The dice picked Newcomer 3 for what the player left open to any of them: favorite kinks: charlie, delta, echo.';
+
+test('the bare request says who the dice picked', () => {
+    const { prompt } = cardRequest({ rows, form, cfg, player: 'Alex', message: ASK, picks: [PICK] });
+    assert.ok(prompt.includes(`${rows[2].line}\n${PICK}`));
+    assert.ok(!cardRequest({ rows, form, cfg, player: 'Alex', message: ASK }).prompt.includes('The dice picked'));
+});
+
+test("a card written with what was asked for someone else keeps its own row's line", () => {
+    const wrong = card(1, '\nFavorite kinks: alpha, big bravo, charlie, delta and echo (his favorites; into the rest too)');
+    const reply = [wrong, card(2), card(3)].join('\n\n');
+    const r = threeRows(ASKED);
+    // the bare path: the cards read back, written short, and filled in
+    const got = cardsIn(reply, r, form, kinky);
+    const { text } = expandCards(r.map(x => shortCard(x, got.get(x.label))).join('\n\n'), r, {}, kinky);
+    assert.equal(kinksOn(text, 'Rami Mansour'), 'alpha, big bravo and echo (his favorites; into the rest too)');
+    assert.equal(kinksOn(text, 'Isak Lindh'), 'golf, hotel and india (his favorites; into the rest too)');
+    assert.equal(kinksOn(text, 'Prabin Mainali'), r[2].fields.get('Favorite kinks'));
+    // and the ordinary one, a short card or a whole one
+    assert.equal(kinksOn(expandCards(reply, r, {}, kinky).text, 'Rami Mansour'), r[0].fields.get('Favorite kinks'));
+    const whole = expandCards(`<npc>\nRow: Newcomer 1\nCurrent status: here\n</npc>`, r, {}, kinky).text.replace(/^Favorite kinks: .*$/m, 'Favorite kinks: alpha, big bravo, charlie, delta and echo');
+    assert.equal(kinksOn(expandCards(whole, r, {}, kinky).text, 'Rami Mansour'), r[0].fields.get('Favorite kinks'));
+});
+
+test('what was asked for him, or for nobody in particular, still goes on his card', () => {
+    const own = 'alpha, big bravo, echo and zulu';
+    const write = (asked, line) => kinksOn(expandCards(card(1, `\nFavorite kinks: ${line}`), threeRows(asked), {}, kinky).text, 'Rami Mansour');
+    assert.equal(write(['favorite kinks: zulu', '', ASKED[2]], own), own);
+    assert.equal(write(ASKED, own), own, 'from the story, asked for nobody here');
+    assert.equal(write(['favorite kinks: charlie', '', ASKED[2]], 'alpha, big bravo, echo and charlie'), 'alpha, big bravo, echo and charlie');
+    // with no reading of the message the narrator's line stands as before
+    assert.equal(write(null, 'alpha, big bravo, charlie, delta and echo'), 'alpha, big bravo, charlie, delta and echo');
+});
