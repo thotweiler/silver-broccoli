@@ -3,7 +3,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
-import { readSystem, parseRead, readPrompt, saidCardsOnly } from './read.js';
+import { readSystem, parseRead, readPrompt, saidCardsOnly, saidHere, offscreenPeople } from './read.js';
 import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, withPlayerName, rollInPrompt } from './card.js';
 import { replyInReasoning } from './rescue.js';
 import { asksForCards, onlyCards, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, stateBlock, carryState, withCards, historyText } from './bare.js';
@@ -55,7 +55,7 @@ const ctx = () => SillyTavern.getContext();
 // with what he said about that person fixed and everything else rolled. Talk about people already
 // there ("you guys stink") asks for nobody, so it rolls nothing.
 const READ_TIMEOUT = 180000;
-/** player message -> { people: [{who, text}], cardsOnly } */
+/** player message -> { people: [{who, text}], cardsOnly, known, here: names of people from elsewhere it meets } */
 const readCache = new Map();
 let readStatus = null;
 let readingNow = false;
@@ -76,13 +76,19 @@ function withTimeout(promise, ms) {
         .finally(() => clearTimeout(timer));
 }
 
-const readAnswer = answer => ({ people: parseRead(answer), cardsOnly: saidCardsOnly(answer) });
+// People already in the story but out of the scene, as the last state block lists them.
+function knownElsewhere(type) {
+    const kinds = Object.fromEntries(Object.entries(keptRows()).map(([name, line]) => [name, rowFromLine(line)?.fields.get('Default') || '']));
+    return offscreenPeople(sceneState(type), kinds);
+}
+const readAnswer = (answer, known) => ({ people: parseRead(answer), cardsOnly: saidCardsOnly(answer), known,
+    here: saidHere(answer, Object.keys(keptRows()).filter(n => known.toLowerCase().includes(n.toLowerCase()))) });
 
-async function askToRead(message, type, cast) {
+async function askToRead(message, type, cast, known) {
     const c = ctx();
     const player = c.name1 || 'the player';
-    const system = readSystem(player, cast?.compiled.readDetails);
-    const prompt = readPrompt(message, player, sceneState(type).match(/^Present:[ \t]*(.*)$/im)?.[1]?.trim());
+    const system = readSystem(player, cast?.compiled.readDetails, known);
+    const prompt = readPrompt(message, player, sceneState(type).match(/^Present:[ \t]*(.*)$/im)?.[1]?.trim(), known);
     const s = settings();
     const svc = c.ConnectionManagerRequestService;
     readingNow = true;
@@ -90,9 +96,9 @@ async function askToRead(message, type, cast) {
         if (s.readProfile && svc) {
             const res = await withTimeout(svc.sendRequest(s.readProfile, [{ role: 'system', content: system }, { role: 'user', content: prompt }], 4000,
                 { stream: false, extractData: true, includePreset: false, includeInstruct: false }), READ_TIMEOUT);
-            return readAnswer(typeof res === 'string' ? res : res?.content);
+            return readAnswer(typeof res === 'string' ? res : res?.content, known);
         }
-        return readAnswer(await withTimeout(c.generateRaw({ systemPrompt: system, prompt, responseLength: 4000 }), READ_TIMEOUT));
+        return readAnswer(await withTimeout(c.generateRaw({ systemPrompt: system, prompt, responseLength: 4000 }), READ_TIMEOUT), known);
     } finally {
         readingNow = false;
     }
@@ -107,12 +113,16 @@ async function readRequests(chat, contextSize, abort, type) {
     const cast = casts.get(s.activeId);
     if (!s.enabled || !s.aiRead || !cast?.compiled.takesRequests || s.disabled.includes(s.activeId)) return;
     const message = lastPlayerMessage();
-    if (!message.trim() || readCache.get(message)?.people) return;
+    // The same words in another chat, or with other people elsewhere, are read again.
+    const known = knownElsewhere(type), read = readCache.get(message);
+    if (!message.trim() || (read?.people && (type === 'continue' || read.known === known))) return;
+    readCache.delete(message);
     readStatus = { state: 'reading' };
     drawStatus();
     try {
-        const { people, cardsOnly } = await askToRead(message, type, cast);
-        readCache.set(message, { people, cardsOnly });
+        const found = await askToRead(message, type, cast, known);
+        const people = found.people;
+        readCache.set(message, found);
         while (readCache.size > 40) readCache.delete(readCache.keys().next().value);
         readStatus = { state: 'done', people };
     } catch (e) {
@@ -130,6 +140,11 @@ function requestedFor(message, cast) {
     const s = settings();
     if (!s.aiRead || !cast?.compiled.takesRequests) return undefined;
     return readCache.get(message)?.people ?? [];
+}
+
+/** People with kept rows who were elsewhere until the player's message met them. */
+function peopleMet() {
+    return settings().aiRead ? readCache.get(lastPlayerMessage())?.here ?? [] : [];
 }
 
 function settings() {
@@ -263,9 +278,9 @@ function roll(id) {
 }
 
 // The Scale table rows this reply needs (cast option scale): one row for each H and W code of the
-// people on the last state block's Present line (from their kept rows) and of this reply's Newcomer
-// rows, each row once, with who it is for. Background rows carry their codes; their rows come once
-// they are in the scene.
+// people on the last state block's Present line (from their kept rows), of the people from elsewhere the
+// player's message meets (peopleMet) and of this reply's Newcomer rows, each row once, with who it is
+// for. Background rows carry their codes; their rows come once they are in the scene.
 function sceneScale(cast, player, rolled) {
     try {
         const scale = cast.compiled.scale;
@@ -278,6 +293,7 @@ function sceneScale(cast, player, rolled) {
             const k = Object.keys(kept).find(n => same(n, name));
             if (k) add(codeOf(kept[k]), name);
         }
+        for (const name of peopleMet()) if (kept[name]) add(codeOf(kept[name]), name);
         const label = cast.compiled.requestLabel || 'Requested';
         for (const line of String(rolled || '').split('\n')) {
             const m = line.match(new RegExp(`^(${label} \\d+)\\b`));
@@ -566,7 +582,8 @@ function rollReport(id) {
     const read = readCache.get(lastPlayerMessage());
     if (settings().aiRead && cast?.compiled.takesRequests) {
         lines.push('\n--- AI READING OF YOUR LAST MESSAGE ---\n' + (!read ? '(not read yet)' : read.people.length
-            ? read.people.map(p => `- [${p.who || 'someone'}] ${p.text}`).join('\n') : 'NONE (nobody new asked for)'));
+            ? read.people.map(p => `- [${p.who || 'someone'}] ${p.text}`).join('\n') : 'NONE (nobody new asked for)')
+            + (read?.here?.length ? `\nAlready in the story, met in this message: ${read.here.join(', ')}` : ''));
     }
     if (confirmed) lines.push('\n--- LAST MATCHED ASSEMBLED PROMPT (' + confirmed.time + ') ---\n' + confirmed.text);
     if (a?.text && a.text !== confirmed?.text) lines.push('\n--- LATEST GENERATED ROLL (NOT CONFIRMED IN PROMPT) ---\n' + a.text);

@@ -207,6 +207,13 @@ kinks, temperament…) gets yours added to the rolled ones, and one it rolls as 
 (`replace` mode: flaw, major…) takes yours in its place. That works even when a trait is all the
 message says about him ("a guy who's into chess"), with no species, form or role (1.37.1).
 
+When the last `<state>` block lists people under Offscreen, the AI gets those lines too, each with the
+kind of person his row makes him, and says first which of them your message meets (`HERE: Ivo Marsh,
+Bram Tolle`, or `HERE: nobody`). So "three dogs lounging in the living room" are the roommates you
+already have cards for: they aren't rolled again, and their rows of the Scale table come with the dice
+for that same reply. Anyone you ask a card for is still new. With nobody offscreen, the AI is asked
+exactly as before (1.37.2).
+
 So the AI decides who is being asked for and how many ("5 people including me" is four, "you guys
 stink" is nobody), and the dice decide everything you didn't. A message that asks for nobody new
 gets no Requested rows, and in a quiet scene no dice at all. The reading is kept per message, so
@@ -432,8 +439,9 @@ and copy the final returned tag lists without adding invented tags.
 - With `"card": {"rawBody": true}`, a card's Body is the size alone, in semicolons, with its codes:
   `Body: anthro Shire horse; 11,450 lb; 8 ft tall; 6 ft 9 in wide; hand 12 in; arm 3 ft 2 in; Scale: H4a/W8a`.
 - Each reply, the dice end with `[SCALE ROWS]`: the table rows for the codes of the people on the last
-  state block's Present line (from their kept rows), this reply's Newcomer rows and the open card's
-  own character, each row once, with whose codes they are. Absent people and background rows add none.
+  state block's Present line (from their kept rows), anyone from its Offscreen lines your message meets
+  (1.37.2), this reply's Newcomer rows and the open card's own character, each row once, with whose
+  codes they are. Absent people and background rows add none.
 - A code with no row of its own gets the nearest band's.
 
 ## Per-scene sizes and the card lorebook (1.32.0)
