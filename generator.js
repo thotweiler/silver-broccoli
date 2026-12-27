@@ -519,6 +519,8 @@ function compileRequests(spec, defs, noteRefs) {
     }
     // The cast's words for favorite kinks: { key, words: word -> item, values }, one for each generator of them.
     const kinkWords = [];
+    // tagField generator -> its own words and the patterns that lead into them
+    const tagWords = [];
     // Optional cast-defined closed vocabulary. A pattern's first capture is the
     // requested text; longest whole labels or aliases win, never invented tags.
     for (const [key, config] of Object.entries(spec.tagFields || {})) {
@@ -539,10 +541,12 @@ function compileRequests(spec, defs, noteRefs) {
             if (words.has(lower) && JSON.stringify(words.get(lower)) !== JSON.stringify(value)) fail(path, 'tagFields: ambiguous alias ' + alias);
             words.set(lower, value);
         }
+        tagWords.push({ key, words, values });
         const terms = [...words.keys()].sort((a, b) => b.length - a.length);
         const matchTag = new RegExp('(?<![\\w\\x27’-])(' + terms.map(escapeRe).join('|') + ')(?![\\w\\x27’-])', 'gi');
         const patterns = config.patterns || ['\\b' + escapeRe(key) + '\\s*:\\s*([^.;!?\n]+)'];
         if (patterns.some(p => /^something$/.test(new RegExp(p, 'i').exec('favorite kinks: something')?.[1]?.trim() ?? ''))) kinkWords.push({ key, words, values });
+        tagWords.at(-1).patterns = patterns;
         for (const pattern of patterns) {
             markers.push({
                 re: new RegExp(pattern, 'gdi'),
@@ -1226,14 +1230,49 @@ function compileRequests(spec, defs, noteRefs) {
         }
         return out;
     }
+    // What a description rules out ("not: Kuvasz", "a dog other than a Kuvasz"): taken out of what he is
+    // read from, and kept as tests his finished row has to pass.
+    const RULED_OUT = /(?:^|(?<=[;,\n(])|\b(?:but|and|or)\b)\s*(?:but\s+)?\bnot\s*:\s*([^;\n]+)/gi;
+    const LOOSELY = /[\s,(]*\b(?:but\s+not|not|except(?:\s+for)?|excluding|other\s+than|anything\s+but|besides|never)\s+(?:(?:an?|the|another|also|any|be|being)\s+)*/gi;
+    const tagItems = w => [...new Set(tagWords.flatMap(t => [t.words.get(w.toLowerCase())].flatMap(v => v?.anyOf ?? (v === undefined ? [] : [v]))))];
+    const kindAt = s => { speciesRe.lastIndex = 0; const m = speciesRe.exec(s); return m?.index === 0 ? m[1] : null; };
+    function ruledOut(word) {
+        const w = word.replace(/^\s*(?:(?:an?|the|another|any|be|being|species|breed)\b\s*:?\s*)+/i, '').replace(/^(?:anthro|feral)\s+(?=\S)/i, '').replace(/[.!?*)\s]+$/, '').trim();
+        if (!w) return null;
+        const names = speciesWords.get(w.toLowerCase());
+        if (names) return row => ![...names].some(n => new RegExp(`(?<![\\w'’-])${escapeRe(n)}(?![\\w'’-])`, 'i').test(row.match(/ \| Default: ([^|]*)/)?.[1] ?? ''));
+        const own = tagItems(w);
+        const re = own.length ? new RegExp(`(?:: |, | and |\\()(?:${own.map(escapeRe).join('|')})(?= at |,| and | \\(|\\)| \\||$)`, 'i')
+            : new RegExp(`(?<![\\w'’-])${escapeRe(w)}(?![\\w'’-])`, 'i');
+        return row => !re.test(row.slice(row.indexOf(': ')));
+    }
+    function takeRuledOut(text) {
+        const tests = [];
+        const take = list => { for (const w of tagItems(list.trim()).length ? [list] : list.split(/\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+/)) { const t = ruledOut(w); if (t) tests.push(t); } };
+        let out = String(text ?? '').replace(RULED_OUT, (_, list) => { take(list); return ''; });
+        // Said without the colon, only a kind or one of the cast's own words is taken for something ruled out.
+        out = out.replace(LOOSELY, (m, at) => {
+            const rest = out.slice(at + m.length);
+            const word = kindAt(rest) ?? rest.match(/^[^;,\n()]+/)?.[0].trim();
+            return word && (speciesWords.has(word.toLowerCase()) || tagItems(word).length) ? `\u0000${m.length}\u0000` : m;
+        }).replace(/\u0000\d+\u0000([^;,\n()]+)/g, (_, rest) => {
+            const kind = kindAt(rest) ?? rest.trim();
+            take(kind);
+            let left = rest.slice(kind.length);
+            for (let m, k; (m = /^\s+n?or\s+(?:an?\s+|the\s+)?/i.exec(left)) && (k = kindAt(left.slice(m[0].length))); left = left.slice(m[0].length + k.length)) take(k);
+            return left;
+        });
+        return { text: out.replace(/(?:[ \t]*[;,])+(?=[ \t]*(?:;|\n|$))/g, '').replace(/^[\s;,]+/, '').trim(), tests };
+    }
     const formKeys = Object.keys(spec.forms || {}).map(escapeRe).join('|');
     const formLeadIn = formKeys ? new RegExp(`(?<![\\w'’-])(?:${formKeys})(?:\\s*(?:or|and|\\/)\\s*(?:${formKeys}))+\\s*:\\s*`, 'gi') : /(?!)/g;
     function readEach(list, player) {
         const out = [];
         const mentionsOf = new Map();
         for (const item of [].concat(list || []).slice(0, max)) {
-            const text = plainTraits(typeof item === 'string' ? item : item?.text).replace(hyperJoined, 'hyper ');
-            const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
+            const { text, tests } = takeRuledOut(plainTraits(typeof item === 'string' ? item : item?.text).replace(hyperJoined, 'hyper '));
+            const label = typeof item === 'string' ? '' : takeRuledOut(item?.who).text;
+            for (const w of item?.avoid || []) { const t = ruledOut(w); if (t) tests.push(t); }
             // one description is one person: read it as a single sentence
             // A detail about how he stands with someone else ("dating the cheetah", "the cheetah's
             // boyfriend", "relationship: knew him before") is about that other person as much as him,
@@ -1372,6 +1411,7 @@ function compileRequests(spec, defs, noteRefs) {
                 if (kind && /^[\p{L}][\p{L}'’ -]{0,40}$/u.test(kind) && !/\b(?:any|random|unknown|unspecified|none)\b/i.test(kind)) p.literalSpecies = kind;
             }
             p.who = label || found.find(q => q.who)?.who || undefined;
+            if (tests.length) p.passes = row => tests.every(t => t(row));
             mentionsOf.set(p, distinct);
             out.push(p);
         }
@@ -1396,9 +1436,20 @@ function compileRequests(spec, defs, noteRefs) {
     const roll = spec.tierRoll;
     // what the rows call themselves ("Requested 1", "Newcomer 1"): the word before {i} in the first row template
     const label = (String(spec.rows[firstTier]).match(/^\s*([^{}\s][^{}]*?)\s+\{i\}/) || [])[1] || 'Requested';
+    // The cast's own words for a card line that is a list ("Favorite kinks"): { items, resolve(words) -> items }.
+    const tagsFor = label => {
+        const own = tagWords.filter(t => t.patterns.some(p => { const m = new RegExp(p, 'i').exec(`${label}: something`); return m?.index === 0 && m[1]?.trim() === 'something'; }));
+        if (!own.length) return null;
+        return { items: [...new Set(own.flatMap(t => t.values))],
+            resolve: w => { const v = own.map(t => t.words.get(String(w).toLowerCase().replace(/\s+/g, ' ').trim())).find(x => x !== undefined); return v === undefined ? [] : v?.anyOf ? [v.anyOf[0]] : [v]; } };
+    };
+    // The words for a group of kinds he is one of ("dog" for a Kuvasz), the narrowest first.
+    const groupsOf = kind => [...speciesWords].filter(([, names]) => names.size > 1 && [...names].some(n => n.toLowerCase() === String(kind).toLowerCase())).sort((a, b) => a[1].size - b[1].size).map(([w]) => w);
     return {
         label,
         kinks: [...new Set(kinkWords.flatMap(k => k.values))],
+        tagsFor,
+        groupsOf,
         heading: spec.heading || '',
         rows: spec.rows,
         read,
@@ -2591,10 +2642,16 @@ export function compileCast(cast) {
                     ctx.lineTier = tier;
                     try {
                         const who = (person.who || 'the person the message describes').replace(/\s+/g, ' ').trim();
-                        const roll = t => {
+                        const rollOnce = t => {
                             ctx.newLine();
                             ctx.lineTier = t;
                             return resolveCharacterFields(ctx.fill(requests.rows[t], { i: n + 1, ordinal: ordinal(n + 1), who }), person, t, cast.rowResolution, rng);
+                        };
+                        // A row with something the player ruled out for him is rolled again.
+                        const roll = t => {
+                            let row = rollOnce(t);
+                            for (let k = 0; person.passes && !person.passes(row) && k < 300; k++) row = rollOnce(t);
+                            return row;
                         };
                         // a size asked for with no role asked for: a role whose people can't be that size isn't his
                         const b = person.bounds;
@@ -2694,6 +2751,9 @@ export function compileCast(cast) {
         readEach: (list, player) => (requests ? requests.readEach(list, player) : []),
         takesRequests: Boolean(requests),
         kinks: requests?.kinks || [],
+        tagsFor: label => requests?.tagsFor(label) ?? null,
+        groupsOf: kind => requests?.groupsOf(kind) ?? [],
+        speciesTraits: cast.rowResolution?.speciesTraits || {},
         sceneSizes: Boolean(cast.sceneSizes),
         scale: cast.scale && typeof cast.scale === 'object' ? cast.scale : null,
         requestLabel: requests ? requests.label : 'Requested',

@@ -183,14 +183,23 @@ export function buildCard(row, written, cfg, rows = []) {
     return out.join('\n');
 }
 
+/** What a row puts on one of the card's lines, or undefined where it has nothing for it. */
+export function rowLine(row, label, cfg) {
+    const template = (cfg.lines || []).find(([l]) => norm(l) === norm(label))?.[1];
+    if (template == null) return undefined;
+    return fill(template, row, { body: cardBody(row, cfg, row.fields.get('Standing') ?? row.fields.get('Standing & Age')) });
+}
+
 /**
  * Fills in every short card in a reply. A card is filled when it has a Row line, or when its Name is a
  * row's and it is missing lines the row has. Returns the new text, the cards filled and the Row lines
- * that matched no row.
+ * that matched no row. others: { label, asked, fields } for people whose cards were changed in the same
+ * message, so what was asked for them stays off a new person's card.
  */
-export function expandCards(text, rows, kept, cfg) {
+export function expandCards(text, rows, kept, cfg, others = []) {
     const filled = [];
     const missing = [];
+    const all = [...rows, ...others];
     if (!cfg?.lines?.length) return { text, filled, missing };
     const out = String(text).replace(CARD, (whole, body) => {
         const written = cardLines(body);
@@ -209,7 +218,7 @@ export function expandCards(text, rows, kept, cfg) {
                     && ![label, ...(aliases || [])].some(l => has.has(norm(l))));
                 const anothers = () => written.some(w => {
                     const [label, template] = cfg.lines.find(([l, , a]) => [l, ...(a || [])].some(x => norm(x) === norm(w.label))) || [];
-                    return template != null && fill(template, row, extra) !== undefined && takesAnothers(row, label, w.value, template, rows);
+                    return template != null && fill(template, row, extra) !== undefined && takesAnothers(row, label, w.value, template, all);
                 });
                 if (!lacks && !anothers()) row = null;
             }
@@ -219,7 +228,7 @@ export function expandCards(text, rows, kept, cfg) {
             return whole;
         }
         filled.push(fullName(row) || row.label);
-        return `<npc>\n${buildCard(row, written, cfg, rows)}\n</npc>`;
+        return `<npc>\n${buildCard(row, written, cfg, all)}\n</npc>`;
     });
     return { text: out, filled, missing };
 }
