@@ -14,14 +14,20 @@ When the message is out of character from start to end, and character cards are 
 
 If the message asks for no new character, reply with only the word NONE.`;
 
+// With people already in the story but out of the scene, the reader first says which of them this message meets,
+// so nobody he already has a card for is rolled again and the dice can send those people's Scale rows.
+const KNOWN = `
+
+The input also lists the people already in the story who were elsewhere until this message. Players often write of them without their names, by what they are, where they are or what they are to {player}. So before anything else, take each person or group the message puts in front of {player} and compare it with that list, by kind or breed, by home, by what they are to him and by how many there are. Whoever fits is that listed person, already rolled, and stays off your list of new characters; only someone who fits none of them is new. Anyone the message asks to have generated or given a character card is new all the same, whoever he resembles. Start your answer with the line HERE: and the full names of the listed people {player} meets in this message, separated by commas, or HERE: nobody. The list of new characters, or NONE, comes under it.`;
+
 // A cast can name details of its own for the reader to write down ("a hellhound's type and tier, the tier as a word").
-export function readSystem(player, details) {
+export function readSystem(player, details, known) {
     const extra = String(details || '').trim().replace(/[;.]+$/, '');
-    return READ_SYSTEM.replaceAll('{player}', player).replace('{details}', extra ? extra + '; ' : '');
+    return (READ_SYSTEM + (known ? KNOWN : '')).replaceAll('{player}', player).replace('{details}', extra ? extra + '; ' : '');
 }
 
-export function readPrompt(message, player, present) {
-    return `Player's character: ${player}\nPresent in the scene: ${present || 'not recorded'}\n\nThe player's newest message:\n"""\n${message}\n"""`;
+export function readPrompt(message, player, present, known) {
+    return `Player's character: ${player}\nPresent in the scene: ${present || 'not recorded'}\n${known ? `Already in the story, elsewhere until this message:\n${known}\n` : ''}\nThe player's newest message:\n"""\n${message}\n"""`;
 }
 
 const CARDS_ONLY = /^\W*cards only\W*$/i;
@@ -31,11 +37,46 @@ export function saidCardsOnly(answer) {
     return String(answer ?? '').replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').split(/\r?\n/).some(l => CARDS_ONLY.test(l));
 }
 
+const HERE = /^[\s*_-]*HERE[*_]*:[*_]*[ \t]*(.*)$/im;
+const hasName = (text, name) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+
+/** Which of these names the reader's HERE line gives: by full name, or by a first name only one of them has. */
+export function saidHere(answer, names) {
+    let line = String(answer ?? '').replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').match(HERE)?.[1] ?? '';
+    const out = names.filter(n => hasName(line, n));
+    for (const n of out) line = line.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '');
+    const first = n => n.split(/\s+/)[0];
+    const rest = names.filter(n => !out.includes(n));
+    return [...out, ...rest.filter(n => first(n).length > 1 && hasName(line, first(n)) && rest.filter(m => first(m).toLowerCase() === first(n).toLowerCase()).length === 1)];
+}
+
+/**
+ * The state block's Offscreen lines, for the reader, each with what kind of person he is when his row is
+ * kept (kinds: name -> "anthro Newfoundland"), since the player often names people by that alone.
+ */
+export function offscreenPeople(state, kinds = {}) {
+    const lines = String(state ?? '').split('\n');
+    const at = lines.findIndex(l => /^[ \t]*[*_]{0,2}Offscreen[*_]{0,2}:/i.test(l));
+    if (at < 0) return '';
+    const inline = lines[at].slice(lines[at].indexOf(':') + 1).replace(/^[*_]+/, '').trim();
+    const out = /\p{L}/u.test(inline) ? ['- ' + inline] : [];
+    for (const l of lines.slice(at + 1)) {
+        if (!/^[ \t]*[-*•]/.test(l)) break;
+        if (/\p{L}/u.test(l)) out.push(l.trim());
+    }
+    return out.map(l => {
+        const name = Object.keys(kinds).find(n => l.replace(/^[-*•\s_]+/, '').toLowerCase().startsWith(n.toLowerCase()));
+        if (!name || !kinds[name]) return l;
+        const end = l.toLowerCase().indexOf(name.toLowerCase()) + name.length;
+        return `${l.slice(0, end)} (${kinds[name]})${l.slice(end)}`;
+    }).join('\n');
+}
+
 export function parseRead(answer) {
     const text = String(answer ?? '').replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').trim();
     const people = [];
     for (const line of text.split(/\r?\n/)) {
-        if (CARDS_ONLY.test(line)) continue;
+        if (CARDS_ONLY.test(line) || HERE.test(line)) continue;
         const m = line.match(/^\s*(?:[-*•–]|\d{1,2}[.)])\s+(.*\S)\s*$/);
         if (!m) continue;
         let rest = m[1].replace(/^\*+\s*/, '').trim();
@@ -48,6 +89,6 @@ export function parseRead(answer) {
         rest = rest.replace(/\s*\*+$/, '');
         if (who || rest) people.push({ who, text: rest });
     }
-    if (!people.length && !/\bNONE\b/.test(text)) throw new Error('its answer was not a list or NONE');
+    if (!people.length && !/\bNONE\b/.test(text) && !HERE.test(text)) throw new Error('its answer was not a list or NONE');
     return people;
 }
