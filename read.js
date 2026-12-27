@@ -8,7 +8,7 @@ A new character is someone the message brings into the story for the first time,
 
 Count carefully. A group's size comes from the message itself, and a count that includes {player} or the player ("N people including me", a household of N with him in it) leaves N minus one others.
 
-For each new character write one line: a hyphen, his label in square brackets, then what the message says about him. The label is a few words, in the message's own terms, for who he is, with his number in his group when he is one of several, written as "1 of 4". After the label comes everything the message says about this one person, in the message's own words, as details separated by semicolons: his species, breed or kind of animal, written as "species:" and the kind (species: capybara), even when his label already says it; anthro or feral; student or faculty, and his year or rank, from the message's words or, where it leaves them unsaid, from his place in the scene it describes, as anyone there would take it (someone taking a class or sitting in its audience is a student, and whoever teaches it is faculty), written here even when his label already says it; his age; his wiping level; his height, weight, size and how fat he is; his name if given, written as "named" and the name (named Sam), even when his label is that name; {details}and each of his traits the message names, written as the trait, a colon and the message's words for it (temperament, interests, favorite kinks, dominant style, motivations, flaw, major or field, and any other). Whatever the message says about a whole group goes in full on every member's line, and where it gives the members different details (a breed each, an age each), each member's line gets only his own, in the order the message gives them. Leave out whatever the message doesn't say about him, his standing aside when his place in the scene settles it, so the dice roll it.
+For each new character write one line: a hyphen, his label in square brackets, then what the message says about him. The label is a few words, in the message's own terms, for who he is, with his number in his group when he is one of several, written as "1 of 4". After the label comes everything the message says about this one person, in the message's own words, as details separated by semicolons: his species, breed or kind of animal, written as "species:" and the kind (species: capybara), even when his label already says it; anthro or feral; student or faculty, and his year or rank, from the message's words or, where it leaves them unsaid, from his place in the scene it describes, as anyone there would take it (someone taking a class or sitting in its audience is a student, and whoever teaches it is faculty), written here even when his label already says it; his age; his wiping level; his height, weight, size and how fat he is; his name if given, written as "named" and the name (named Sam), even when his label is that name; {details}and each of his traits the message names, written as the trait's bare name, a colon and what the message names for it, in the same form when the message wants it on top of whatever the dice roll (temperament, interests, favorite kinks, dominant style, motivations, flaw, major or field, and any other). Whatever the message says about a whole group goes in full on every member's line, and where it gives the members different details (a breed each, an age each), each member's line gets only his own, in the order the message gives them. Something the message gives to one or some of a group while leaving open which of them ("one of them", "any two of you") goes on a line of its own under the members' lines, and only there: a hyphen, the word ANY, how many of them get it, the word OF, the label of each one it could go to in its square brackets, a colon, and then the details in the form above, such as "- ANY 1 OF [roommate 1 of 3] [roommate 2 of 3] [roommate 3 of 3]: favorite kinks: pet play, maw play". The dice pick who gets it. Leave out whatever the message doesn't say about him, his standing aside when his place in the scene settles it, so the dice roll it.
 
 When the message is out of character from start to end, and character cards are all it asks for this turn, put the line CARDS ONLY above the list.
 
@@ -72,11 +72,73 @@ export function offscreenPeople(state, kinds = {}) {
     }).join('\n');
 }
 
+const COUNTS = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+const SHARE = new RegExp(`^[\\s*_•–-]*ANY[ \\t]+(\\d{1,2}|${Object.keys(COUNTS).join('|')})[ \\t]+OF\\b[*_]*[ \\t]*(.*\\S)[ \\t]*$`, 'i');
+
+/**
+ * The reader's ANY lines: what the message gives to some of a group without settling which of them.
+ * One { count, who: the labels it could go to, text } each.
+ */
+export function saidShares(answer) {
+    const out = [];
+    for (const line of String(answer ?? '').replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').split(/\r?\n/)) {
+        const m = line.match(SHARE);
+        if (!m) continue;
+        const who = [];
+        let rest = m[2];
+        for (let l; (l = rest.match(/^(?:[\s,;&]|and\b|or\b)*\[([^\]]{1,80})\]/i)); rest = rest.slice(l[0].length)) who.push(l[1].trim());
+        if (!who.length) rest = rest.replace(/^[^:;]*:/, '');
+        rest = rest.replace(/^[\s:;,*–—-]+/, '').replace(/\s*\*+$/, '');
+        if (rest) out.push({ count: COUNTS[m[1].toLowerCase()] ?? Number(m[1]), who, text: rest });
+    }
+    return out;
+}
+
+/**
+ * The people with each ANY line given to whoever the dice pick, afresh every roll. Two such lines go to
+ * different people while there are any left. `picked` on a person is what he was picked for.
+ */
+export function dealShares(people, shares, rng = Math.random, max = Infinity) {
+    const out = people.map(p => ({ ...p }));
+    const had = new Set();
+    const plain = s => s.toLowerCase().replace(/\s+/g, ' ').trim();
+    for (const { count, who, text } of shares || []) {
+        const rolled = out.slice(0, max);
+        const named = rolled.filter(p => p.who && who.some(w => plain(w) === plain(p.who)));
+        const pool = named.length ? named : rolled;
+        for (let n = Math.min(count, pool.length); n > 0; n--) {
+            const fresh = pool.filter(p => !had.has(p));
+            const free = fresh.length ? fresh : pool.filter(p => !p.picked?.includes(text));
+            if (!free.length) break;
+            const p = free[Math.floor(rng() * free.length)];
+            p.text = [p.text, text].filter(Boolean).join('; ');
+            p.picked = [...(p.picked || []), text];
+            had.add(p);
+        }
+    }
+    return out;
+}
+
+// The dice match "favorite kinks: a, b". A reader that says he gets them on top of the rolled ones, or
+// writes the list some other way ("3 extra kinks (a, b)"), means that same list.
+const TRAIT = '(?:favou?rite\\s+)?(?:kinks|fetishes)|interests|hobbies|temperaments?|personality(?:\\s+traits)?|dom(?:inant|inance|ination)?\\s+styles?|motivations|goals';
+const ON_TOP = /\s*[,(]?\s*\b(?:in addition to|additional to|added to|on top of|besides|beyond|over and above|alongside|along with|together with|as well as|aside from|apart from|plus)\s+(?:what(?:ever)?|anything|everything|those|the|his|their|any)\b[^;:,()]{0,40}?\b(?:roll(?:s|ed)?|dice(?:\s+(?:gives?|picks?|chooses?))?|random\s+ones?|randomly\s+(?:chosen|picked))\b(?:\s+(?:ones?|for him|him|on him|already|kinks|interests))*(?:\s*\))?/gi;
+const LABEL_TAIL = new RegExp(`^([^:;]*\\b(?:${TRAIT}))\\s*(?:\\([^)]*\\)|,?\\s[^:;,]{1,40})\\s*:`, 'i');
+const LIST_AFTER = new RegExp(`^([^:;]*?\\b(?:${TRAIT}))\\s*(?:[–—]|-\\s|\\bof\\b|\\()\\s*([^:;]+?)\\)?$`, 'i');
+const HAS_TRAIT = new RegExp(`^(?:also\\s+)?(?:has|have|gets?|given|with)\\s+(?:(?:the|these|those|following|additional|extra|more|bonus|specific|two|three|four|five|\\d+)\\s+)*(${TRAIT})\\s+(?!and\\b|that\\b|which\\b|as\\b|for\\b)([^:;]+)$`, 'i');
+
+export function plainTraits(text) {
+    return String(text ?? '').split(/([;\n])/).map(d => {
+        const one = d.replace(ON_TOP, '').trim();
+        return /^[;\n]?$/.test(d) ? d : ' ' + one.replace(LABEL_TAIL, '$1:').replace(LIST_AFTER, '$1: $2').replace(HAS_TRAIT, '$1: $2');
+    }).join('').trim();
+}
+
 export function parseRead(answer) {
     const text = String(answer ?? '').replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').trim();
     const people = [];
     for (const line of text.split(/\r?\n/)) {
-        if (CARDS_ONLY.test(line) || HERE.test(line)) continue;
+        if (CARDS_ONLY.test(line) || HERE.test(line) || SHARE.test(line)) continue;
         const m = line.match(/^\s*(?:[-*•–]|\d{1,2}[.)])\s+(.*\S)\s*$/);
         if (!m) continue;
         let rest = m[1].replace(/^\*+\s*/, '').trim();
@@ -89,6 +151,8 @@ export function parseRead(answer) {
         rest = rest.replace(/\s*\*+$/, '');
         if (who || rest) people.push({ who, text: rest });
     }
+    // A group with nothing said about its members but an ANY line can come back as that line alone.
+    if (!people.length) for (const who of new Set(saidShares(answer).flatMap(s => s.who))) people.push({ who, text: '' });
     if (!people.length && !/\bNONE\b/.test(text) && !HERE.test(text)) throw new Error('its answer was not a list or NONE');
     return people;
 }

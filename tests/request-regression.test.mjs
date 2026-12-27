@@ -234,7 +234,7 @@ test('additive personality requests preserve random counts and deduplicate',()=>
             ['An anthro wolf student.',2,1,[],[]],
             ['An anthro wolf student, temperament: cheerful and reserved; his insecurity: being boring.',4,2,['cheerful','reserved'],['being boring']],
             ['An anthro wolf student, temperament: cheerful and cheerful; his insecurity: being boring and being boring.',3,2,['cheerful'],['being boring']],
-            ['An anthro wolf student, temperament: cheerful and sunny.',3,1,['sunny'],[]],
+            ['An anthro wolf student, temperament: cheerful and sunny.',4,1,['cheerful','sunny'],[]],
             ['An anthro wolf student, insecurities: being boring and being unprepared.',2,3,[],['being boring','being unprepared']]
         ];
         for(const [message,nt,ni,traits,fears] of cases){
@@ -248,7 +248,8 @@ test('additive personality requests preserve random counts and deduplicate',()=>
             assert.equal(new Set(i).size,ni);
             for(const trait of traits)assert.ok(t.includes(trait));
             for(const fear of fears)assert.ok(i.includes(fear));
-            assert.ok(!(t.includes('cheerful')&&t.includes('sunny')));
+            // the two never roll together; a player who asks for both gets both
+            if(traits.length<2||!traits.includes('sunny'))assert.ok(!(t.includes('cheerful')&&t.includes('sunny')));
         }
     }
 });
