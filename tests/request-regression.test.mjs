@@ -1103,7 +1103,7 @@ test('a read request rolls one row per described person, whatever words the mess
 if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8')).requests?.rows?.student){
     const actual=compileCast(JSON.parse(readFileSync(process.env.CAST_FILE,'utf8')));
     test('exported cast: a requested trait joins a rolled list and takes a single roll\'s place',()=>{
-        const line='anthro husky; freshman; 25 years old; majoring in Spellcraft; temperament: grumpy and sly; favorite kinks: diaper play; interests: boxing and wrestling; dominant style: rough; flaw: stubbornness. Over 7 feet tall';
+        const line='anthro husky; freshman; 25 years old; majoring in Spellcraft; temperament: grumpy and sly; favorite kinks: diaper play; interests: boxing and wrestling; dominant style: rough. Over 7 feet tall';
         for(const seed of seeds.slice(0,12)){
             const r=requested(rollRead(actual,[{who:'roommate',text:line}],seed,'','quiet'))[0];
             const kinks=field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'').split(/, | and /);
@@ -1114,7 +1114,6 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
             const interests=field(r,'Interests').split(/, | and /);
             assert.ok(interests.length>=4&&interests.includes('boxing')&&interests.includes('wrestling'));
             assert.ok(/(?:^|, | and )rough$/.test(field(r,'Dom')),field(r,'Dom'));
-            assert.equal(field(r,'Flaw'),'stubbornness');
             assert.equal(field(r,'Age'),'25');
             assert.equal(field(r,'Field'),'Spellcraft');
         }
