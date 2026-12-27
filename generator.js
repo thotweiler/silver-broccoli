@@ -1,4 +1,5 @@
 import { augmentStandingRow } from './geometry.js';
+import { plainTraits } from './read.js';
 // Cast Generator core. Turns a cast file into a dice block.
 // Nothing in here touches SillyTavern, so the same file runs in Node for testing.
 
@@ -1179,7 +1180,7 @@ function compileRequests(spec, defs, noteRefs) {
         const out = [];
         const mentionsOf = new Map();
         for (const item of [].concat(list || []).slice(0, max)) {
-            const text = typeof item === 'string' ? item : String(item?.text ?? '');
+            const text = plainTraits(typeof item === 'string' ? item : item?.text);
             const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
             // one description is one person: read it as a single sentence
             // A detail about how he stands with someone else ("dating the cheetah", "the cheetah's
@@ -1939,8 +1940,8 @@ export function compileCast(cast) {
                     return w;
                 });
                 gens[key] = ctx => {
-                    // Reserve requested entries first. Later explicit requests win if two
-                    // requests themselves conflict; duplicates reserve only one slot.
+                    // Reserve requested entries first: every one the player names stays, two that
+                    // exclude each other included; duplicates reserve only one slot.
                     const requested = [];
                     const asked = ctx.person?.add?.[key] || [];
                     // "one of these" requests ({anyOf: [...]}) go after the named ones, each taking one it can
@@ -1955,9 +1956,6 @@ export function compileCast(cast) {
                     for (const value of [...named, ...picks]) {
                         const i = index.get(value);
                         if (i === undefined || requested.includes(i)) continue;
-                        for (let k = requested.length - 1; k >= 0; k--) {
-                            if (blocks[i].has(requested[k])) requested.splice(k, 1);
-                        }
                         requested.push(i);
                     }
                     const taken = [];
@@ -2536,6 +2534,12 @@ export function compileCast(cast) {
                         ctx.lineTier = null;
                     }
                 });
+                // What the player gave to "one of them" went to whoever the dice picked (read.js dealShares).
+                const picked = new Map();
+                (Array.isArray(requested) ? requested : []).slice(0, asked.length).forEach((p, n) => {
+                    for (const text of p?.picked || []) picked.set(text, [...(picked.get(text) || []), `${requests.label} ${n + 1}`]);
+                });
+                for (const [text, who] of picked) out.push(`The dice picked ${who.join(' and ')} for what the player left open to any of them: ${text}.`);
                 continue;
             }
             const parts = [];

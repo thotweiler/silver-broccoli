@@ -56,7 +56,7 @@ const cast = {
 };
 
 test('walking in on people with cards sends their Scale rows and rolls nobody again; a new chat reads the same words anew', async () => {
-    const saved = Object.fromEntries(['document', 'toastr', 'jQuery', 'fetch', 'SillyTavern'].map(k => [k, globalThis[k]]));
+    const saved = Object.fromEntries(['document', 'toastr', 'jQuery', 'fetch', 'SillyTavern', 'MutationObserver'].map(k => [k, globalThis[k]]));
     const macros = {}, handlers = {}, asked = [];
     let ready, answer = 'HERE: Ivo Marsh, Bram Tolle\nNONE';
     const row = (n, kind, code) => `Requested 1: Name: ${n} | Default: anthro ${kind} | Anthro: 3,000 lb, 6 ft tall; Scale: ${code}`;
@@ -74,6 +74,7 @@ test('walking in on people with cards sends their Scale rows and rolls nobody ag
         globalThis.toastr = { info() {}, warning() {}, error() {}, success() {}, clear() {} };
         globalThis.jQuery = f => typeof f === 'function' ? (ready = f()) : { on() {} };
         globalThis.SillyTavern = { getContext: () => C };
+        globalThis.MutationObserver = class { observe() {} };
         globalThis.fetch = async u => ({ ok: true, status: 200, json: async () => String(u).endsWith('index.json') ? ['known.json'] : structuredClone(cast), text: async () => '' });
         await import('../index.js');
         await ready;
@@ -107,6 +108,19 @@ test('walking in on people with cards sends their Scale rows and rolls nobody ag
         const error = console.error;
         console.error = () => {};
         try { assert.ok(!/for (?:Sam Reed|Requested)/.test(await reply())); } finally { console.error = error; }
+
+        // "One of them" is read once and picked again on every swipe.
+        C.chat[1].mes = 'Three dogs walk in, and one of them, any of them, is an anthro Samoyed.';
+        answer = '- [dog 1 of 3] anthro\n- [dog 2 of 3] anthro\n- [dog 3 of 3] anthro\n- ANY 1 OF [dog 1 of 3] [dog 2 of 3] [dog 3 of 3]: species: Samoyed';
+        const before = asked.length, picks = new Set();
+        for (let i = 0; i < 60; i++) {
+            const text = await reply('swipe');
+            const n = text.match(/The dice picked Requested (\d) for what the player left open to any of them: species: Samoyed\./)?.[1];
+            assert.match(text, new RegExp(`^Requested ${n}: Name: Example Person \\| Default: anthro (?:anthro )?Samoyed`, 'm'));
+            picks.add(n);
+        }
+        assert.equal(asked.length, before + 1);
+        assert.deepEqual([...picks].sort(), ['1', '2', '3']);
     } finally {
         for (const [k, v] of Object.entries(saved)) if (v === undefined) delete globalThis[k]; else globalThis[k] = v;
     }

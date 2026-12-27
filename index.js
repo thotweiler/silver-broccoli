@@ -3,9 +3,10 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
-import { readSystem, parseRead, readPrompt, saidCardsOnly, saidHere, offscreenPeople } from './read.js';
+import { readSystem, parseRead, saidShares, dealShares, readPrompt, saidCardsOnly, saidHere, offscreenPeople } from './read.js';
 import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, withPlayerName, rollInPrompt } from './card.js';
 import { replyInReasoning } from './rescue.js';
+import { keepDropDowns } from './drops.js';
 import { asksForCards, onlyCards, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, stateBlock, carryState, withCards, historyText } from './bare.js';
 
 const MODULE = 'castGenerator';
@@ -55,7 +56,7 @@ const ctx = () => SillyTavern.getContext();
 // with what he said about that person fixed and everything else rolled. Talk about people already
 // there ("you guys stink") asks for nobody, so it rolls nothing.
 const READ_TIMEOUT = 180000;
-/** player message -> { people: [{who, text}], cardsOnly, known, here: names of people from elsewhere it meets } */
+/** player message -> { people: [{who, text}], shares: [{count, who, text}], cardsOnly, known, here: names of people from elsewhere it meets } */
 const readCache = new Map();
 let readStatus = null;
 let readingNow = false;
@@ -81,7 +82,7 @@ function knownElsewhere(type) {
     const kinds = Object.fromEntries(Object.entries(keptRows()).map(([name, line]) => [name, rowFromLine(line)?.fields.get('Default') || '']));
     return offscreenPeople(sceneState(type), kinds);
 }
-const readAnswer = (answer, known) => ({ people: parseRead(answer), cardsOnly: saidCardsOnly(answer), known,
+const readAnswer = (answer, known) => ({ people: parseRead(answer), shares: saidShares(answer), cardsOnly: saidCardsOnly(answer), known,
     here: saidHere(answer, Object.keys(keptRows()).filter(n => known.toLowerCase().includes(n.toLowerCase()))) });
 
 async function askToRead(message, type, cast, known) {
@@ -135,11 +136,15 @@ async function readRequests(chat, contextSize, abort, type) {
 }
 globalThis.castgenReadRequests = readRequests;
 
-/** What the dice get told was asked for: the AI's reading, or nobody until it has read the message. */
+/**
+ * What the dice get told was asked for: the AI's reading, or nobody until it has read the message.
+ * What the message gives to "one of them" goes to whoever the dice pick, anew for each roll.
+ */
 function requestedFor(message, cast) {
     const s = settings();
     if (!s.aiRead || !cast?.compiled.takesRequests) return undefined;
-    return readCache.get(message)?.people ?? [];
+    const read = readCache.get(message);
+    return read ? dealShares(read.people, read.shares, cryptoRandom, cast.json.requests?.maxPeople || 6) : [];
 }
 
 /** People with kept rows who were elsewhere until the player's message met them. */
@@ -582,7 +587,8 @@ function rollReport(id) {
     const read = readCache.get(lastPlayerMessage());
     if (settings().aiRead && cast?.compiled.takesRequests) {
         lines.push('\n--- AI READING OF YOUR LAST MESSAGE ---\n' + (!read ? '(not read yet)' : read.people.length
-            ? read.people.map(p => `- [${p.who || 'someone'}] ${p.text}`).join('\n') : 'NONE (nobody new asked for)')
+            ? [...read.people.map(p => `- [${p.who || 'someone'}] ${p.text}`),
+                ...(read.shares || []).map(x => `- any ${x.count} of ${x.who.length ? x.who.map(w => `[${w}]`).join(' ') : 'them'}, picked by the dice: ${x.text}`)].join('\n') : 'NONE (nobody new asked for)')
             + (read?.here?.length ? `\nAlready in the story, met in this message: ${read.here.join(', ')}` : ''));
     }
     if (confirmed) lines.push('\n--- LAST MATCHED ASSEMBLED PROMPT (' + confirmed.time + ') ---\n' + confirmed.text);
@@ -1406,5 +1412,10 @@ jQuery(async () => {
     eventSource.on(eventTypes.CHAT_COMPLETION_PROMPT_READY, noteSent);
     if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, replyReceived);
     if (eventTypes.CHAT_CHANGED) eventSource.on(eventTypes.CHAT_CHANGED, () => { applyLock(); drawList(); });
+    const chat = document.getElementById('chat');
+    if (chat) keepDropDowns(chat, {
+        swipeOf: mes => ctx().chat?.[mes.getAttribute('mesid')]?.swipe_id ?? 0,
+        writing: () => document.body.dataset.generating === 'true',
+    });
     jQuery(document).on('input', '#experimental_macro_engine', () => setTimeout(registerAll));
 });

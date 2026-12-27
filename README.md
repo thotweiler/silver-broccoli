@@ -206,6 +206,13 @@ cast's tag fields catch it: a trait the cast rolls as a list (`append` mode: int
 kinks, temperament…) gets yours added to the rolled ones, and one it rolls as a single thing
 (`replace` mode: flaw, major…) takes yours in its place. That works even when a trait is all the
 message says about him ("a guy who's into chess"), with no species, form or role (1.37.1).
+"Three extra kinks on top of what's rolled" is that same list: the row has its ordinary count of rolled
+kinks and yours besides, all different, however the AI words the list (1.38.0).
+
+What you give to "one of them" or "two of them" without saying which goes on a line of its own
+(`ANY 1 OF [roommate 1 of 3] [roommate 2 of 3] [roommate 3 of 3]: favorite kinks: …`). The dice pick who
+gets it on every roll, so a swipe can pick someone else; two such lines go to different people while
+there are any left, and a line under the rows says who was picked (1.38.0).
 
 When the last `<state>` block lists people under Offscreen, the AI gets those lines too, each with the
 kind of person his row makes him, and says first which of them your message meets (`HERE: Ivo Marsh,
@@ -409,8 +416,8 @@ exist in the corresponding tables. Append mode retains the full normal draw coun
 and then appends distinct requested values. Requested entries and their exclusive
 alternatives are removed from the random candidate pool. The engine checks whether
 each draw leaves enough compatible choices to fill the remaining slots. Repeating
-the same request does not create a duplicate. Conflicting explicit requests use the
-last distinct requested value. If the pool is too small, return the largest compatible
+the same request does not create a duplicate. Two requested values that exclude
+each other both stay, since the player named both (1.38.0). If the pool is too small, return the largest compatible
 set instead of looping; choose generators report the shortfall in the console.
 Replace mode substitutes a single list value. Existing species, form, age and fixed
 field handling stays in place. Old casts without tagFields retain their prior behavior.
@@ -521,6 +528,14 @@ is there in the reply that brings him in.
   give him the same exact body, and the dice end with a `Card character <name> (…):` line holding
   his size and next to list. A heading's height is the measurement called tall, or else the first
   one in feet that isn't a width, a length or a hand, arm, tail, stride or step.
+
+## Drop-downs stay as you set them (1.38.0)
+
+SillyTavern draws a streaming reply again every few words, and every drawing starts from the reply's
+text, where each drop-down is closed. So a character card or the story state you opened while it was
+being written shut again at once. The extension keeps which ones you opened or closed in a message, by
+kind and order, and sets them again after each drawing (`drops.js`). It covers every `<details>` in a
+message, whatever regex made it. Another swipe is another reply, so it starts with its drop-downs closed.
 
 ## Tests
 
