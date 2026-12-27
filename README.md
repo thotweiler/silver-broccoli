@@ -537,6 +537,25 @@ is there in the reply that brings him in.
   his size and next to list. A heading's height is the measurement called tall, or else the first
   one in feet that isn't a width, a length or a hand, arm, tail, stride or step.
 
+## Changing a card, and somebody else in his place (1.39.0)
+
+Ask in your own words, in or out of character: "add hyper scat to Farshid's kinks", "make Quang 27", "roll his
+interests again", "reroll Giga so we don't have two Kuvasz", or "give me Farshid's card again". The AI that
+reads your message is given everyone with a card (from the chat's lorebook, else from the chat) and writes a
+line for each one the message changes or replaces.
+
+- **Changing a card.** The dice and plain text change the line itself (`edit.js`): a list keeps what it has and
+  gets the new thing, or loses one; a line can be set, or rolled again by itself; a new weight, height, breed or
+  hellhound type comes with a body to match. Only prose (looks, history) goes back to the AI, and only when it says
+  something that no longer holds, such as his old age. The reply gets the whole card, and his lorebook entry is
+  updated where it is. Every other line stays word for word.
+- **Rerolling somebody** gives you a new person: name, body, personality and history all rolled, with only what
+  the place he takes was asked for (a freshman dog in Alchemy) and what your message says. He never gets the name
+  or breed of anyone who has a card, unless you ask for that breed. He gets his own lorebook entry, the others' cards
+  and the state block say his name from then on, and the old entry is left for you to delete.
+- A swipe does it all afresh from the cards as they were before that reply, and the newcomer of the swipe you left
+  goes from the lorebook. An entry you deleted or edited by hand stays that way.
+
 ## Drop-downs stay as you set them (1.38.0)
 
 SillyTavern draws a streaming reply again every few words, and every drawing starts from the reply's

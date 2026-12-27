@@ -25,6 +25,12 @@ export function onlyCards(message) {
     return asksForCards(m) && OUT_OF_CHARACTER.test(m) && ALL_I_WANT.test(m) && !MORE.test(m);
 }
 
+/** Whether a message talks to the narrator from start to end, without asking for the story to go on. */
+export function outOfCharacter(message) {
+    const m = String(message ?? '');
+    return /^[\s*_("\[]*(?:out[- ]of[- ]character|OOC)\b/i.test(m) && !MORE.test(m);
+}
+
 // ---- The preset's card form ----------------------------------------------------------------------
 
 const FORM = /<npc>[ \t]*\n([ \t]*Row:[ \t]*\[[\s\S]*?)<\/npc>[ \t]*\n?/i;
@@ -73,9 +79,10 @@ const list = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and 
 /**
  * The whole request for these rows: { system, prompt }. setting is the character card's text, story what
  * the reply needs of the story so far (its date, or the state and cards of someone the message names),
- * picks the dice's own lines on who got what the message left open to any of them.
+ * picks the dice's own lines on who got what the message left open to any of them, places who takes whose
+ * place: { label, name, from, status }.
  */
-export function cardRequest({ rows, form, cfg, player, message, setting = '', story = '', picks = [] }) {
+export function cardRequest({ rows, form, cfg, player, message, setting = '', story = '', picks = [], places = [] }) {
     const open = new Set(rows.flatMap(r => openLines(form, r, cfg)));
     const lines = form.lines.filter(l => norm(l.label) === 'row' || open.has(l.label));
     const unsettled = ['Standing', 'Age', 'Field'].some(l => open.has(l));
@@ -92,6 +99,7 @@ export function cardRequest({ rows, form, cfg, player, message, setting = '', st
         story.trim() && `[THE STORY SO FAR]\n${story.trim()}`,
         `[${String(player).toUpperCase()}'S MESSAGE]\n"""\n${String(message).trim()}\n"""`,
         `[THE ROWS]\n${[...rows.map(r => r.line), ...picks].join('\n')}`,
+        ...places.filter(p => rows.some(r => r.label === p.label)).map(p => `[WHOSE PLACE HE HAS]\n${p.label} is ${p.name}, somebody else entirely, with a life and looks of his own, in the place that was ${p.from}'s. ${p.status ? `Of that place his Current status says the same: ${p.status}. ` : ''}His card is about him alone.`),
         `Write ${rows.length === 1 ? 'the card' : `the ${rows.length} cards`} for ${list(rows.map(r => r.label))}.`,
     ].filter(Boolean).join('\n\n');
     return { system, prompt };

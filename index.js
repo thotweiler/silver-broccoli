@@ -4,10 +4,11 @@ import { geometryContext, generationHistory } from './geometry.js';
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
 import { readSystem, parseRead, saidShares, dealShares, readPrompt, saidCardsOnly, saidHere, offscreenPeople } from './read.js';
-import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, presentPeople, withPlayerName, rollInPrompt } from './card.js';
+import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, cardLines as linesOf, rowLine, presentPeople, withPlayerName, rollInPrompt } from './card.js';
 import { replyInReasoning } from './rescue.js';
 import { keepDropDowns } from './drops.js';
-import { asksForCards, onlyCards, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, stateBlock, carryState, withCards, historyText } from './bare.js';
+import { cardsNow, talksOfCards, cardGist, saidCards, knownAmong, rerollText, changeCard, changeNotes, changeRequest, linesFor, openFor, mergeLines, rowLike, renamedAll } from './edit.js';
+import { asksForCards, onlyCards, outOfCharacter, sound, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, stateBlock, carryState, withCards, historyText } from './bare.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -38,6 +39,7 @@ function generationStarted(type, params, dryRun) {
         generationType = type;
         generationEvent = promptEventCount;
         cardJob = null;
+        cardPlan = null;
         stopped = false;
     }
     applyLock();
@@ -58,7 +60,10 @@ const ctx = () => SillyTavern.getContext();
 // with what he said about that person fixed and everything else rolled. Talk about people already
 // there ("you guys stink") asks for nobody, so it rolls nothing.
 const READ_TIMEOUT = 180000;
-/** player message -> { people: [{who, text}], shares: [{count, who, text}], cardsOnly, known, here: names of people from elsewhere it meets } */
+/**
+ * player message -> { people: [{who, text}], shares: [{count, who, text}], cardsOnly, known, here: names of people from
+ * elsewhere it meets, changes: [{name, steps}] and rerolls: [{name, text}] for people with cards, carded, before }
+ */
 const readCache = new Map();
 let readStatus = null;
 let readingNow = false;
@@ -84,14 +89,31 @@ function knownElsewhere(type) {
     const kinds = Object.fromEntries(Object.entries(keptRows()).map(([name, line]) => [name, rowFromLine(line)?.fields.get('Default') || '']));
     return offscreenPeople(sceneState(type), kinds);
 }
-const readAnswer = (answer, known) => ({ people: parseRead(answer), shares: saidShares(answer), cardsOnly: saidCardsOnly(answer), known,
-    here: saidHere(answer, Object.keys(keptRows()).filter(n => known.toLowerCase().includes(n.toLowerCase()))) });
+function readAnswer(answer, known, message, about) {
+    const names = [...about.people.keys()];
+    const said = saidCards(answer, names), stray = knownAmong(parseRead(answer), names, message);
+    for (const u of said.unknown) console.warn(`[Cast Generator] the reader named a card nobody has: ${u}`);
+    const rerolls = [...said.rerolls, ...stray.rerolls.filter(r => !said.rerolls.some(x => x.name === r.name))];
+    const changes = [...said.changes, ...stray.changes.filter(c => !said.changes.some(x => x.name === c.name))].filter(c => !rerolls.some(r => r.name === c.name));
+    // Whoever takes a rerolled man's place is a new person like any other: what was asked of that place, and
+    // nobody's name or breed among the people with cards, his own old one's included.
+    const kindOf = body => cardBodyLine(body).split(';')[0].replace(/^(?:anthro|feral)\s+/i, '').trim();
+    const taking = rerolls.map(r => {
+        const text = rerollText(r.text, r.name, about.asked[r.name], message);
+        const kinds = [...new Set([...about.people.values()].map(kindOf))].filter(k => k && !text.toLowerCase().includes(k.toLowerCase()));
+        return { who: `in place of ${r.name}`, text, replaces: r.name,
+            avoid: [...names.map(n => n.split(/\s+/)[0]), ...kinds] };
+    });
+    return { people: [...stray.people, ...taking], shares: saidShares(answer), cardsOnly: saidCardsOnly(answer), known, changes, rerolls, carded: about.carded, before: about.before,
+        here: saidHere(answer, Object.keys(keptRows()).filter(n => known.toLowerCase().includes(n.toLowerCase()))) };
+}
+const cardBodyLine = body => linesOf(body).find(l => /^body$/i.test(l.label))?.value ?? '';
 
-async function askToRead(message, type, cast, known) {
+async function askToRead(message, type, cast, known, about) {
     const c = ctx();
     const player = c.name1 || 'the player';
-    const system = readSystem(player, cast?.compiled.readDetails, known, cast?.compiled.kinks);
-    const prompt = readPrompt(message, player, sceneState(type).match(/^Present:[ \t]*(.*)$/im)?.[1]?.trim(), known);
+    const system = readSystem(player, cast?.compiled.readDetails, known, cast?.compiled.kinks, about.carded);
+    const prompt = readPrompt(message, player, sceneState(type).match(/^Present:[ \t]*(.*)$/im)?.[1]?.trim(), known, about.carded, about.before);
     const s = settings();
     const svc = c.ConnectionManagerRequestService;
     readingNow = true;
@@ -99,9 +121,9 @@ async function askToRead(message, type, cast, known) {
         if (s.readProfile && svc) {
             const res = await withTimeout(svc.sendRequest(s.readProfile, [{ role: 'system', content: system }, { role: 'user', content: prompt }], 4000,
                 { stream: false, extractData: true, includePreset: false, includeInstruct: false }), READ_TIMEOUT);
-            return readAnswer(typeof res === 'string' ? res : res?.content, known);
+            return readAnswer(typeof res === 'string' ? res : res?.content, known, message, about);
         }
-        return readAnswer(await withTimeout(c.generateRaw({ systemPrompt: system, prompt, responseLength: 4000 }), READ_TIMEOUT), known);
+        return readAnswer(await withTimeout(c.generateRaw({ systemPrompt: system, prompt, responseLength: 4000 }), READ_TIMEOUT), known, message, about);
     } finally {
         readingNow = false;
     }
@@ -110,7 +132,7 @@ async function askToRead(message, type, cast, known) {
 // SillyTavern runs this before it builds the prompt, so the dice macro finds the reading ready.
 async function readRequests(chat, contextSize, abort, type) {
     if (type === 'quiet') return;
-    await cardsOutOfHistory(chat);
+    await cardsOutOfHistory(chat, type);
     if (type === 'impersonate') return;
     const s = settings();
     const cast = casts.get(s.activeId);
@@ -118,16 +140,19 @@ async function readRequests(chat, contextSize, abort, type) {
     const message = lastPlayerMessage();
     // The same words in another chat, or with other people elsewhere, are read again.
     const known = knownElsewhere(type), read = readCache.get(message);
-    if (!message.trim() || (read?.people && (type === 'continue' || read.known === known))) return;
+    if (!message.trim() || (read?.people && type === 'continue')) return;
+    const about = await cardsMeant(message, type);
+    if (read?.people && read.known === known && (read.carded ?? '') === about.carded && (read.before ?? '') === about.before) return planCards(message, read, about, cast);
     readCache.delete(message);
     readStatus = { state: 'reading' };
     drawStatus();
     try {
-        const found = await askToRead(message, type, cast, known);
+        const found = await askToRead(message, type, cast, known, about);
         const people = found.people;
         readCache.set(message, found);
         while (readCache.size > 40) readCache.delete(readCache.keys().next().value);
         readStatus = { state: 'done', people };
+        planCards(message, found, about, cast);
     } catch (e) {
         const why = e?.cause?.message || e?.message || String(e);
         readStatus = { state: 'failed', why };
@@ -137,6 +162,82 @@ async function readRequests(chat, contextSize, abort, type) {
     drawStatus();
 }
 globalThis.castgenReadRequests = readRequests;
+
+// ---- Cards that exist -------------------------------------------------------------------------
+// A message can ask for a card to say something else, or for somebody else in a man's place. The reader
+// says which; the dice and plain text do it line by line before the reply is written, anew for each swipe,
+// so the reply has only looks and histories left to write. Always worked out from the cards as they stood
+// before this reply, so a swipe never changes a card twice.
+/** { message, changes: [{ name, body, steps, done, left, lines, to }], rerolls: [{ name, status, n }] } for this reply, or null */
+let cardPlan = null;
+
+/** The chat as it stood before the reply being written. */
+const cardsBefore = type => cardsNow(ctx().chat || [], generationHistory(ctx().chat || [], type).length);
+
+/** Everyone with a card before this reply: Map(name -> body), the lorebook's own text first. */
+async function cardedPeople(type) {
+    const { cards, gone, dropped } = cardsBefore(type);
+    const people = new Map(cards);
+    const book = settings().cardBook ? await openBook(false) : null;
+    if (book) {
+        const stored = keptMeta('stored');
+        for (const e of Object.values(book.data.entries || {})) {
+            const name = cardEntryName(e);
+            if (name && !gone.has(name) && !dropped.includes(name)) people.set(name, entryBody(e));
+        }
+        // An entry he deleted, of a man somebody else shares a first name with, is a card he got rid of.
+        for (const name of [...people.keys()]) {
+            if (stored[name] && !cardEntry(book.data, name) && [...people.keys()].some(n => n !== name && n.split(/\s+/)[0].toLowerCase() === name.split(/\s+/)[0].toLowerCase())) people.delete(name);
+        }
+    }
+    return people;
+}
+
+/** What the reader is told of people with cards, when the message may be about them: { people, carded, before, asked }. */
+async function cardsMeant(message, type) {
+    const none = { people: new Map(), carded: '', before: '', asked: {} };
+    try {
+        if (!casts.get(settings().activeId)?.json.card) return none;
+        const people = await cardedPeople(type);
+        if (!talksOfCards(message, [...people.keys()])) return none;
+        const asked = keptMeta('asked');
+        const said = (ctx().chat || []).filter(m => m?.is_user).map(m => String(m.mes || '')), before = said.at(-2) ?? '';
+        return { people, asked, carded: [...people].map(([n, body]) => cardGist(n, body, asked[n])).join('\n'), before: before && talksOfCards(before, [...people.keys()]) ? before : '' };
+    } catch (e) {
+        console.error('[Cast Generator] listing the cards failed', e);
+        return none;
+    }
+}
+
+function planCards(message, read, about, cast) {
+    cardPlan = null;
+    if (!read.changes?.length && !read.rerolls?.length) return;
+    try {
+        const cfg = cast.json.card, compiled = cast.compiled, player = ctx().name1 || 'the player';
+        const scale = compiled.scale && (z => scaleCode(compiled.scale, z.inches / 12 / (cast.json.player?.height || 5), z.lb / (cast.json.player?.weight || 100), z.form === 'feral' ? 'f' : 'a'));
+        const label = (compiled.requestLabel || 'Requested') + ' ';
+        const dice = {
+            tags: l => /^breed nature$/i.test(l) ? { items: [...new Set(Object.values(compiled.speciesTraits || {}).flat())].filter(x => typeof x === 'string'), resolve: () => [] } : compiled.tagsFor(l),
+            groups: compiled.groupsOf,
+            row: details => parseRows(compiled.render(cryptoRandom, { player }, { message: '', encounterPool: 'full', requested: [{ who: 'him', text: details.join('; ') }] })).find(r => r.label.startsWith(label)),
+            line: (row, l) => { const v = rowLine(row, l, cfg); return v && withPlayerName(v, player); },
+            scale,
+        };
+        const status = body => linesOf(body).find(l => /^current status$/i.test(l.label))?.value ?? '';
+        cardPlan = {
+            message, scale,
+            changes: read.changes.filter(c => about.people.has(c.name)).map(({ name, steps }) => {
+                const c = changeCard(about.people.get(name), steps, cfg, dice);
+                return { ...c, steps, name, to: c.name && c.name !== name ? c.name : null };
+            }),
+            rerolls: read.rerolls.map(r => ({ name: r.name, status: status(about.people.get(r.name) ?? ''), n: read.people.findIndex(p => p.replaces === r.name) + 1 })),
+        };
+    } catch (e) {
+        console.error('[Cast Generator] changing a card failed', e);
+        toastr.warning(`The card couldn't be changed (${e?.message ?? e}). Swipe to try again.`, 'Cast Generator');
+    }
+}
+const planFor = message => cardPlan?.message === message ? cardPlan : null;
 
 /**
  * What the dice get told was asked for: the AI's reading, or nobody until it has read the message.
@@ -270,7 +371,9 @@ function roll(id) {
         if (cardName && scene.toLowerCase().includes(`\n- ${cardName.toLowerCase()}:`)) cardChar = '';
         // {{user}} filled in here, as SillyTavern's newer macro engine does on the way out, so the dice
         // recorded are the dice sent.
-        const text = withPlayerName([rolled, cardChar, scene].filter(Boolean).join('\n\n'), player);
+        const plan = planFor(message);
+        const changed = plan ? changeNotes(plan, cast.compiled.requestLabel || 'Requested') : '';
+        const text = withPlayerName([rolled, changed, cardChar, scene].filter(Boolean).join('\n\n'), player);
         attempt.text = text;
         const list = recentRolls.get(id) ?? [];
         list.push(text);
@@ -300,7 +403,8 @@ function sceneScale(cast, player, rolled) {
         const add = (codes, name) => { for (const c of codes || []) { if (!who.has(c)) who.set(c, []); if (!who.get(c).includes(name)) who.get(c).push(name); } };
         for (const { name } of presentPeople(sceneState(generationType), player)) {
             const k = Object.keys(kept).find(n => same(n, name));
-            if (k) add(codeOf(kept[k]), name);
+            const changed = planFor(lastPlayerMessage())?.changes.find(x => same(x.name, name));
+            if (changed || k) add(codeOf(changed?.body ?? kept[k]), name);
         }
         for (const name of peopleMet()) if (kept[name]) add(codeOf(kept[name]), name);
         const label = cast.compiled.requestLabel || 'Requested';
@@ -473,8 +577,17 @@ function cardMessages(job, rows) {
     try { fields = c.getCharacterCardFields?.() ?? {}; } catch { /* no character open */ }
     const chat = c.chat || [];
     const { state, cards } = storyBefore(chat.at(-1)?.is_user ? chat.length : chat.length - 1);
-    return cardRequest({ rows, form: job.form, cfg: job.cfg, player, message: job.message, picks: job.picks,
-        setting: [fields.description, fields.scenario].filter(Boolean).join('\n\n'), story: storyFor(job.message, state, cards, player) });
+    const places = placesIn(job), swaps = places.map(p => [p.from, p.name]);
+    const others = cards.filter(x => !swaps.some(([from]) => from === x.name)).map(x => ({ ...x, body: renamedAll(x.body, swaps) }));
+    return cardRequest({ rows, form: job.form, cfg: job.cfg, player, message: job.message, picks: job.picks, places,
+        setting: [fields.description, fields.scenario].filter(Boolean).join('\n\n'), story: storyFor(job.message, renamedAll(state, swaps), others, player) });
+}
+
+/** Who takes whose place in this reply: [{ label, name, from, status }]. */
+function placesIn(job) {
+    const all = (job.plan?.rerolls || []).map(r => ({ from: r.name, status: r.status, label: `${job.label} ${r.n}` }))
+        .map(p => ({ ...p, name: job.rows.find(r => r.label === p.label)?.fields.get('Name') })).filter(p => p.name);
+    return all.map(p => ({ ...p, status: renamedAll(p.status, all.map(x => [x.from, x.name])) }));
 }
 
 function noteCardJob(chat, text) {
@@ -486,19 +599,27 @@ function noteCardJob(chat, text) {
         const sent = lastSent.get(s.activeId);
         if (!cfg?.lines?.length || !cast.compiled.takesRequests || sent?.event !== promptEventCount) return;
         const message = lastPlayerMessage();
-        if (!asksForCards(message)) return;
+        const plan = planFor(message);
+        if (!asksForCards(message) && !plan) return;
         const label = cast.compiled.requestLabel || 'Requested';
-        const rows = rowsSent(sent, cast).filter(r => r.label.startsWith(label + ' '));
-        const picks = sent.text.split('\n').filter(l => /^The dice picked /.test(l));
-        const form = cardForm(text);
-        if (!rows.length || !form) return;
         const read = readCache.get(message);
         // Someone the dice couldn't roll as asked needs the narrator's own rules for that, so the whole preset goes out.
-        const bare = (read?.cardsOnly || onlyCards(message)) && (!read?.people || rows.length >= read.people.length);
-        cardJob = { bare, rows, form, cfg, message, picks };
-        lastCardRequest = `${rows.length} asked for along with other things, so the whole preset went out (${text.length.toLocaleString('en-US')} characters)`;
+        const all = rowsSent(sent, cast).filter(r => r.label.startsWith(label + ' '));
+        const only = read?.cardsOnly || onlyCards(message) || (plan && outOfCharacter(message));
+        const bare = only && (!read?.people || all.length >= read.people.length);
+        // In a reply with a scene that asks for no new cards, only whoever takes a man's place has to have one.
+        const rows = bare || asksForCards(message) ? all : all.filter(r => plan.rerolls.some(x => r.label === `${label} ${x.n}`));
+        const picks = sent.text.split('\n').filter(l => /^The dice picked /.test(l));
+        const form = cardForm(text);
+        if (rows.length ? !form : !plan) return;
+        cardJob = { bare, rows, form, cfg, message, picks, plan, label };
+        const count = rows.length + (plan?.changes.length || 0);
+        lastCardRequest = `${count} asked for along with other things, so the whole preset went out (${text.length.toLocaleString('en-US')} characters)`;
         if (!bare) return;
-        const { system, prompt } = cardMessages(cardJob, rows);
+        // With no new card to write the reply is the looks or history a change touches, or nothing at all: the cards are done.
+        const unwritten = (plan?.changes || []).filter(x => x.left.length);
+        const { system, prompt } = rows.length ? cardMessages(cardJob, rows) : unwritten.length ? changeRequest({ changes: unwritten, message, player: ctx().name1 || 'the player', form })
+            : { system: 'Reply with the one word Done.', prompt: 'Done?' };
         chat.splice(0, chat.length, { role: 'system', content: system }, { role: 'user', content: prompt });
         lastCardRequest = `cards only: ${(system.length + prompt.length).toLocaleString('en-US')} characters sent in place of ${text.length.toLocaleString('en-US')}`;
         console.debug(`[Cast Generator] ${lastCardRequest}`);
@@ -507,14 +628,58 @@ function noteCardJob(chat, text) {
     }
 }
 
-async function askForCards(job, rows) {
-    const { system, prompt } = cardMessages(job, rows);
+async function askAside({ system, prompt }) {
     readingNow = true;
     try {
-        return cardsIn(await withTimeout(ctx().generateRaw({ systemPrompt: system, prompt }), READ_TIMEOUT), rows, job.form, job.cfg);
+        return await withTimeout(ctx().generateRaw({ systemPrompt: system, prompt }), READ_TIMEOUT);
     } finally {
         readingNow = false;
     }
+}
+const askForCards = async (job, rows) => cardsIn(await askAside(cardMessages(job, rows)), rows, job.form, job.cfg);
+
+/** The whole cards of everyone this message changed, their looks and history from the reply or asked for on the side. */
+async function changedCards(job, reply) {
+    const changes = job.plan?.changes || [];
+    const got = new Map(), names = changes.map(x => x.name);
+    const take = text => {
+        for (const [name, lines] of linesFor(text, names)) {
+            const c = changes.find(x => x.name === name), open = openFor(c.left);
+            const good = lines.filter(l => [...open].some(o => o.toLowerCase() === l.label.toLowerCase()) && sound(l.value, 12));
+            if (good.length) got.set(name, good);
+        }
+    };
+    const lacking = () => changes.filter(x => x.left.length && !got.has(x.name));
+    if (reply) take(reply);
+    if (lacking().length && !stopped) {
+        const note = toastr.info(`The rest of ${lacking().map(x => `${x.name}'s`).join(' and ')} card is being brought in line with the change.`, 'Cast Generator', { timeOut: 0, extendedTimeOut: 0 });
+        try {
+            take(await askAside(changeRequest({ changes: lacking(), message: job.message, player: ctx().name1 || 'the player', form: job.form })));
+        } catch (e) {
+            console.error('[Cast Generator] asking for the changed lines failed', e);
+        } finally {
+            toastr.clear?.(note);
+        }
+    }
+    const undone = lacking().filter(x => x.left.some(s => s.verb !== 'agree'));
+    if (undone.length) toastr.warning(`The AI didn't write what you asked to change for ${undone.map(x => x.name).join(', ')}. Swipe to try again.`, 'Cast Generator');
+    return changes.map(x => ({ ...x, body: mergeLines(x.body, got.get(x.name) || [], job.cfg, x.lines, job.plan.scale, openFor(x.left)) }));
+}
+
+/** What a reply did to people with cards, kept on the reply itself, so each swipe has its own. */
+function noteReplaced(id, msg, places, changed) {
+    const replaced = Object.fromEntries([...places.map(p => [p.from, p.name]), ...changed.filter(x => x.to).map(x => [x.name, x.to])]);
+    const info = msg.swipe_info?.[msg.swipe_id ?? 0];
+    for (const m of [msg, info]) {
+        if (!m) continue;
+        m.extra ??= {};
+        if (Object.keys(replaced).length) m.extra.castgen = { replaced };
+        else delete m.extra.castgen;
+    }
+    keptMeta('made');
+    ctx().chatMetadata[MODULE].made = { at: id, names: places.map(p => p.name) };
+    const kept = keptRows();
+    for (const x of changed) if (kept[x.name]) kept[x.to || x.name] = rowLike(kept[x.name], x.body, casts.get(settings().activeId)?.json.card);
 }
 
 // Every row a card request rolled gets its card: from the reply, from the reasoning if the model left it
@@ -525,7 +690,7 @@ async function cardsAsked(id, type, job) {
         const c = ctx();
         const msg = c.chat?.[id];
         if (!msg || msg.is_user || msg.is_system) return;
-        const { rows, form, cfg, bare } = job;
+        const { rows, form, cfg, bare, plan } = job;
         const text = String(msg.mes ?? '');
         let cards = cardsIn(text, rows, form, cfg, { loose: bare });
         // In a reply with prose of its own, a card the narrator did write is his, whatever is in it.
@@ -551,16 +716,25 @@ async function cardsAsked(id, type, job) {
             for (const r of bareRows) cards.set(r.label, diceOnly(r));
             if (bareRows.length) toastr.warning(`The AI never wrote the look and history for ${bareRows.map(r => r.fields.get('Name')).join(', ')}, so ${bareRows.length === 1 ? 'his card holds' : 'their cards hold'} only what the dice rolled. Swipe for a new reply.`, 'Cast Generator');
         }
+        const changed = plan ? await changedCards(job, bare && !rows.length ? `${msg.extra?.reasoning ?? ''}\n${text}` : '') : [];
+        if (c.chat?.[id] !== msg || String(msg.mes ?? '') !== text) return;
+        const places = plan ? placesIn(job) : [];
+        const swaps = [...places.map(p => [p.from, p.name]), ...changed.filter(x => x.to).map(x => [x.name, x.to])];
+        const whole = changed.map(x => `<npc>\n${renamedAll(x.body, swaps)}\n</npc>`);
+        if (plan) noteReplaced(id, msg, places, changed);
         let out;
         if (bare) {
             const mine = rows.filter(r => cards.has(r.label));
             const status = r => cards.get(r.label).find(w => /^current status$/i.test(w.label))?.value || r.note;
-            const state = stateBlock(text) || storyBefore(id).state;
-            out = [...mine.map(r => shortCard(r, cards.get(r.label))), carryState(state, mine.map(r => ({ name: r.fields.get('Name'), status: status(r) })))].filter(Boolean).join('\n\n');
+            const state = renamedAll(stateBlock(text) || storyBefore(id).state, swaps);
+            out = [...mine.map(r => shortCard(r, cards.get(r.label))), ...whole, carryState(state, mine.map(r => ({ name: r.fields.get('Name'), status: status(r) })))].filter(Boolean).join('\n\n');
         } else {
             const added = rows.filter(r => cards.has(r.label) && !before.has(r.label) && !wrote(r));
-            if (!added.length) return;
-            out = withCards(text, added.map(r => shortCard(r, cards.get(r.label))));
+            if (!added.length && !plan) return;
+            // The narrator's own go at a card the dice changed gives way to the changed one.
+            const own = whole.length ? text.replace(/<npc>[\s\S]*?<\/npc>[ \t]*\n*/gi, x => cardTexts(x).some(({ name }) => changed.some(y => [y.name, y.to].includes(name))) ? '' : x) : text;
+            const state = stateBlock(own);
+            out = withCards(state ? own.replace(state, () => renamedAll(state, swaps)) : own, [...added.map(r => shortCard(r, cards.get(r.label))), ...whole]);
         }
         if (out !== text) putReply(id, msg, out);
     } catch (e) {
@@ -606,6 +780,8 @@ function rollReport(id) {
         lines.push('\n--- AI READING OF YOUR LAST MESSAGE ---\n' + (!read ? '(not read yet)' : read.people.length
             ? [...read.people.map(p => `- [${p.who || 'someone'}] ${p.text}`),
                 ...(read.shares || []).map(x => `- any ${x.count} of ${x.who.length ? x.who.map(w => `[${w}]`).join(' ') : 'them'}, picked by the dice: ${x.text}`)].join('\n') : 'NONE (nobody new asked for)')
+            + (read?.changes || []).map(x => `\nCard to change: ${x.name}: ${x.steps.map(t => `${t.verb ?? 'set'} ${t.label}${t.words ? `: ${t.words}` : ''}`).join('; ') || 'nothing, given again as it is'}`).join('')
+            + (read?.rerolls || []).map(x => `\nRerolled, somebody else in his place: ${x.name}`).join('')
             + (read?.here?.length ? `\nAlready in the story, met in this message: ${read.here.join(', ')}` : ''));
     }
     if (confirmed) lines.push('\n--- LAST MATCHED ASSEMBLED PROMPT (' + confirmed.time + ') ---\n' + confirmed.text);
@@ -637,6 +813,14 @@ function keptLists() {
     meta[MODULE] ??= {};
     meta[MODULE].lists ??= {};
     return meta[MODULE].lists;
+}
+
+/** One of this chat's own records: stored (a card's text as last put in the lorebook), asked (what a man was asked for as), made. */
+function keptMeta(key) {
+    const meta = ctx().chatMetadata;
+    if (!meta || typeof meta !== 'object') return {};
+    meta[MODULE] ??= {};
+    return meta[MODULE][key] ??= {};
 }
 
 // Names of everyone a reply has given a card, so his state entry leaves out the list his card holds.
@@ -682,10 +866,10 @@ async function replyReceived(id, type) {
     cardJob = null;
     if (!job?.bare) await replyOutOfReasoning(id, type);
     await cardsAsked(id, type, job);
-    await cardsReceived(id, type, rows);
+    await cardsReceived(id, type, rows, job?.plan);
 }
 
-async function cardsReceived(id, type, rows) {
+async function cardsReceived(id, type, rows, plan) {
     try {
         if (type === 'impersonate' || type === 'first_message' || type === 'command') return;
         const c = ctx();
@@ -697,12 +881,17 @@ async function cardsReceived(id, type, rows) {
         if (!msg || msg.is_user || msg.is_system) return;
         const kept = keptRows();
         const before = String(msg.mes || '');
-        let { text, filled, missing } = expandCards(before, rows, kept, cfg);
+        let { text, filled, missing } = expandCards(before, rows, kept, cfg,
+            (plan?.changes || []).map(x => ({ label: x.name, fields: new Map(), asked: x.steps.filter(s => s.verb !== 'remove').map(s => `${s.label}: ${s.words}`).join('; ') })));
+        const asked = keptMeta('asked');
         for (const r of rowsNamed(rows, text)) {
             const name = r.fields.get('Name');
             delete kept[name];
             kept[name] = r.line;
+            delete asked[name];
+            if (r.asked) asked[name] = r.asked;
         }
+        for (const n of Object.keys(asked).slice(0, Math.max(0, Object.keys(asked).length - KEPT_ROWS))) delete asked[n];
         const names = Object.keys(kept);
         for (const n of names.slice(0, Math.max(0, names.length - KEPT_ROWS))) delete kept[n];
         // Next to lines in the state block: left out for anyone with a card or a row (his card holds his
@@ -751,7 +940,7 @@ async function cardsReceived(id, type, rows) {
             toastr.warning(`A card in this reply names the row "${ref}", which isn't in this reply's dice or a row kept from an earlier one, so it was left as the narrator wrote it.`, 'Cast Generator');
         }
         if (filled.length) console.debug('[Cast Generator] filled in cards for', filled.join(', '));
-        if (s.cardBook) await storeCards(text);
+        if (s.cardBook) { await storeCards(text); await syncCards(c.chat.length); }
         if (nextTo.filled.length) console.debug('[Cast Generator] carried Next to lists for', nextTo.filled.join(', '));
     } catch (e) {
         console.error('[Cast Generator] filling in cards failed', e);
@@ -762,19 +951,17 @@ async function cardsReceived(id, type, rows) {
 // cards are taken out of the history the prompt is built from (the chat itself keeps them): each one
 // comes back from the lorebook when its man is mentioned. Cards from before the lorebook was on are
 // saved to it first, and if saving fails, the history keeps its cards.
-let storedKey = '';
-async function cardsOutOfHistory(chat) {
+async function cardsOutOfHistory(chat, type) {
     try {
         if (!settings().cardBook || !Array.isArray(chat)) return;
         const carrying = chat.map((m, i) => [i, m]).filter(([, m]) => !m?.is_user && /<npc>/i.test(String(m?.mes || '')) && cardTexts(m.mes).length);
-        if (!carrying.length) return;
-        const all = carrying.map(([, m]) => m.mes).join('\n');
-        const key = cardTexts(all).map(c => c.name + ':' + c.body.length).join('|');
-        if (key !== storedKey) {
-            if (!await storeCards(all)) return;
-            storedKey = key;
-        }
-        for (const [i, m] of carrying) chat[i] = { ...m, mes: historyText(m.mes, cardTexts(m.mes).map(x => x.name)) };
+        const at = generationHistory(ctx().chat || [], type).length;
+        await forgetSwiped(at);
+        if (!carrying.length || !await syncCards(at)) return;
+        // Someone whose place was taken goes by who has it now.
+        const { gone } = cardsBefore(type);
+        const now = n => { for (let i = 0; gone.has(n) && i < 50; i++) n = gone.get(n); return n; };
+        for (const [i, m] of carrying) chat[i] = { ...m, mes: historyText(m.mes, [...new Set(cardTexts(m.mes).map(x => now(x.name)))]) };
     } catch (e) {
         console.error('[Cast Generator] taking cards out of the history failed', e);
     }
@@ -792,45 +979,123 @@ const ENTRY_DEFAULTS = {
     scanDepth: null, caseSensitive: null, matchWholeWords: true, useGroupScoring: null, automationId: '', role: 0,
     sticky: null, cooldown: null, delay: null, characterFilterNames: [], characterFilterTags: [], characterFilterExclude: false, triggers: [],
 };
+const CARD_ENTRY = 'Cast Generator card: ';
+const cardEntryName = e => String(e?.comment ?? '').startsWith(CARD_ENTRY) ? e.comment.slice(CARD_ENTRY.length).trim() : '';
+const cardEntry = (data, name) => Object.values(data?.entries || {}).find(e => cardEntryName(e) === name);
+const entryBody = e => String(e?.content ?? '').replace(/^\[Character card: [^\n]*\]\n/, '').trim();
+/** A card's text in short, to tell whether it is still the one last put in the lorebook. */
+const markOf = body => { let h = 5381; const t = String(body).trim(); for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return `${t.length}:${h.toString(36)}`; };
+
+/** The chat's lorebook: { book, data }, or null. create binds a new one to a chat that has none. */
+async function openBook(create) {
+    const c = ctx();
+    if (typeof c.loadWorldInfo !== 'function' || typeof c.saveWorldInfo !== 'function' || !c.chatMetadata) return null;
+    let book = c.chatMetadata.world_info;
+    let data = book ? await c.loadWorldInfo(book) : null;
+    if (!book || !data) {
+        if (!create) return null;
+        const chatId = (typeof c.getCurrentChatId === 'function' ? c.getCurrentChatId() : c.chatId) || 'chat';
+        book = `Cast cards - ${String(chatId).replace(/[\\/:*?"<>|]+/g, ' ').trim()}`;
+        data = (c.getWorldInfoNames?.() || []).includes(book) ? await c.loadWorldInfo(book) : null;
+        data ??= { entries: {} };
+        c.chatMetadata.world_info = book;
+        await c.saveMetadata?.();
+    }
+    data.entries ??= {};
+    return { book, data };
+}
+
+async function saveBook({ book, data }) {
+    const c = ctx();
+    await c.saveWorldInfo(book, data, true);
+    await c.updateWorldInfoList?.();
+    c.reloadWorldInfoEditor?.(book, false);
+}
+
+function putCard(data, name, body) {
+    let entry = cardEntry(data, name);
+    if (!entry) {
+        const used = new Set(Object.keys(data.entries).map(Number));
+        let uid = 0;
+        while (used.has(uid)) uid++;
+        entry = data.entries[uid] = { uid, ...structuredClone(ENTRY_DEFAULTS), comment: CARD_ENTRY + name };
+    }
+    const first = name.split(/\s+/)[0];
+    entry.key = [...new Set([name, ...(first.length > 2 ? [first] : [])])];
+    entry.content = `[Character card: ${name}]\n${body}`;
+    // His card's words (his species, hellhound, cosmic cat...) bring in the lore entries keyed on them,
+    // now that state headings carry names alone.
+    entry.preventRecursion = false;
+    keptMeta('stored')[name] = markOf(body);
+}
+
+/** Every card in a reply that just came in, put in the lorebook as it stands there. */
 async function storeCards(text) {
     try {
-        const c = ctx();
         const cards = cardTexts(text);
-        if (!cards.length || typeof c.loadWorldInfo !== 'function' || typeof c.saveWorldInfo !== 'function' || !c.chatMetadata) return false;
-        let book = c.chatMetadata.world_info;
-        let data = book ? await c.loadWorldInfo(book) : null;
-        if (!book || !data) {
-            const chatId = (typeof c.getCurrentChatId === 'function' ? c.getCurrentChatId() : c.chatId) || 'chat';
-            book = `Cast cards - ${String(chatId).replace(/[\\/:*?"<>|]+/g, ' ').trim()}`;
-            data = (c.getWorldInfoNames?.() || []).includes(book) ? await c.loadWorldInfo(book) : null;
-            data ??= { entries: {} };
-            c.chatMetadata.world_info = book;
-            await c.saveMetadata?.();
-        }
-        data.entries ??= {};
-        for (const { name, body } of cards) {
-            const comment = `Cast Generator card: ${name}`;
-            let entry = Object.values(data.entries).find(e => e?.comment === comment);
-            if (!entry) {
-                const used = new Set(Object.keys(data.entries).map(Number));
-                let uid = 0;
-                while (used.has(uid)) uid++;
-                entry = data.entries[uid] = { uid, ...structuredClone(ENTRY_DEFAULTS), comment };
-            }
-            const first = name.split(/\s+/)[0];
-            entry.key = [...new Set([name, ...(first.length > 2 ? [first] : [])])];
-            entry.content = `[Character card: ${name}]\n${body}`;
-            // His card's words (his species, hellhound, cosmic cat...) bring in the lore entries keyed on them,
-            // now that state headings carry names alone.
-            entry.preventRecursion = false;
-        }
-        await c.saveWorldInfo(book, data, true);
-        await c.updateWorldInfoList?.();
-        c.reloadWorldInfoEditor?.(book, false);
+        const book = cards.length ? await openBook(true) : null;
+        if (!book) return false;
+        for (const { name, body } of cards) putCard(book.data, name, body);
+        await saveBook(book);
         return true;
     } catch (e) {
         console.error('[Cast Generator] keeping cards in the lorebook failed', e);
         return false;
+    }
+}
+
+// The lorebook brought in line with the chat's first `upTo` messages: a card the chat has and the lorebook
+// never got, one another swipe says something else on, a name that changed because a roommate was rerolled.
+// An entry deleted or rewritten by hand stays that way. False when the lorebook can't be used.
+async function syncCards(upTo) {
+    try {
+        const { cards } = cardsNow(ctx().chat || [], upTo);
+        if (!cards.size) return true;
+        const fresh = !ctx().chatMetadata?.[MODULE]?.stored, stored = keptMeta('stored');
+        if ([...cards].every(([name, body]) => stored[name] === markOf(body)) && ctx().chatMetadata?.world_info) return true;
+        const book = await openBook(true);
+        if (!book) return false;
+        // Cards from before the roller kept track: with others of them in the lorebook, one that isn't there was deleted.
+        const had = fresh && Object.values(book.data.entries).some(cardEntryName);
+        let wrote = false;
+        for (const [name, body] of cards) {
+            const entry = cardEntry(book.data, name), mark = markOf(body);
+            if (stored[name] === mark) continue;
+            const put = stored[name] ? entry && markOf(entryBody(entry)) === stored[name] : !entry && !had;
+            if (put) { putCard(book.data, name, body); wrote = true; }
+            stored[name] = mark;
+        }
+        if (wrote) await saveBook(book);
+        await ctx().saveMetadata?.();
+        return true;
+    } catch (e) {
+        console.error('[Cast Generator] keeping cards in the lorebook failed', e);
+        return false;
+    }
+}
+
+// Someone rolled into a man's place by the reply that is being written anew is nobody any more: his entry
+// comes out, unless it was rewritten by hand. Going back to that swipe brings him back.
+async function forgetSwiped(at) {
+    try {
+        const made = ctx().chatMetadata?.[MODULE]?.made;
+        if (!made?.names?.length) return;
+        // Another swipe of that reply is the one that counts now.
+        const msg = ctx().chat?.[made.at], now = Object.values(msg?.extra?.castgen?.replaced ?? {});
+        const over = made.at === at ? made.names : made.names.filter(n => !now.includes(n) && (msg?.swipes || []).some(x => cardTexts(x).some(y => y.name === n)));
+        if (!over.length) return;
+        const stored = keptMeta('stored'), book = await openBook(false);
+        let wrote = false;
+        for (const name of over) {
+            const entry = book && cardEntry(book.data, name);
+            if (entry && markOf(entryBody(entry)) !== stored[name]) continue;
+            if (entry) { delete book.data.entries[Object.keys(book.data.entries).find(k => book.data.entries[k] === entry)]; wrote = true; }
+            delete stored[name];
+        }
+        made.names = made.names.filter(n => !over.includes(n));
+        if (wrote) await saveBook(book);
+    } catch (e) {
+        console.error('[Cast Generator] taking a swiped-away card out of the lorebook failed', e);
     }
 }
 
