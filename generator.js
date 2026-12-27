@@ -304,7 +304,7 @@ const limitPct = dims => {
 };
 const SHARE_WORDS = [[/^(?:most|(?:the\s+)?(?:average|usual|norm|typical))$/i, 0.5], [/^(?:almost|nearly|virtually)\s/i, 0.9], [/./, 0.99]];
 
-const cloneBounds = b => b && { ...b, pct: { ...(b.pct || {}) } };
+const cloneBounds = b => b && { ...b, pct: { ...(b.pct || {}) }, ...(b.own && { own: { ...b.own } }) };
 function mergeBounds(a, b) {
     if (!b) return a;
     if (!a) return cloneBounds(b);
@@ -314,15 +314,38 @@ function mergeBounds(a, b) {
     for (const k of ['hAbove', 'wAbove']) if (b.pct?.[k] != null) out.pct[k] = Math.max(out.pct[k] ?? 0, b.pct[k]);
     for (const k of ['hBelow', 'wBelow']) if (b.pct?.[k] != null) out.pct[k] = Math.min(out.pct[k] ?? 1, b.pct[k]);
     if (b.population) out.population = b.population;
+    if (b.own) {
+        out.own = { ...(out.own || {}) };
+        for (const [k, v] of Object.entries(b.own)) out.own[k] = out.own[k] == null ? v : /Above$/.test(k) ? Math.max(out.own[k], v) : Math.min(out.own[k], v);
+    }
     return out;
 }
+
+// "very fat", "a particularly rotund bear": well past the middle of his kind
+const STRONGLY = /(?<![\w'’-])(?:very|really|super|extra|seriously|especially|particularly|exceptionally|unusually|extremely|incredibly|insanely|absurdly|ridiculously|massively|enormously|hugely|impossibly|unbelievably|morbidly|so|too)(?:\s+(?:very|super|extra))*\s+(?:[\w'’-]+\s*)?$/i;
+
+// Words for size a cast that reads sizes has none of its own for: [a word to look for in the cast's, pattern, share].
+const NO_WORD = "(?<![\\w'’-])(?<!\\bas\\s)";
+// not a word for a part of him or something he has on him: "a huge sagging diaper", "small dark eyes"
+const HIS_OWN = "(?![\\w'’-])(?!,?\\s+(?:(?!(?:with|in|and|whose|his|of|has|wearing|who)\\b)[\\w'’-]+,?\\s+){0,2}(?:cats?|otters?|loads?|dump|diapers?|belly|gut|cock|dick|ass|butt|chest|head|muzzle|teeth|horns?|antlers?|wings?|eyes?|paws?|feet|hands?|tails?|ears?|mane|grin|smile|yawn|farts?|burps?|piles?|mess|bulge|balls|fur|hair|coat|sleeves?|shorts|talk|while|time|bit)\\b)";
+const SIZE_WORDS = [
+    ['huge', `${NO_WORD}(?:huge|huger|hugest|massive|enormous|gigantic|giant|colossal)${HIS_OWN}`, { wAbove: 0.92 }],
+    ['big', `${NO_WORD}(?:big|bigger|biggest|hulking)${HIS_OWN}`, { wAbove: 0.5 }],
+    ['tall', `(?<!\\d\\s*(?:ft\\.?|feet|foot|in\\.?|inch(?:es)?|['’"”])\\s*)${NO_WORD}(?:tall|taller|tallest)${HIS_OWN}`, { hAbove: 0.5 }],
+    ['small', `${NO_WORD}(?:short|shorter|shortest|small|smaller|smallest|tiny)${HIS_OWN}`, { hBelow: 0.5, wBelow: 0.5 }],
+];
 
 /** Every height or weight bound a sentence asks for, with where it sits in the sentence. */
 function findBounds(sentence, populationOf, words = []) {
     const out = [];
-    // the cast's own words for size, like "quite fat" for heavier than average
+    // the cast's own words for size, like "quite fat" for heavier than average. They hold for his own kind as
+    // well as for everyone: the lightest polar bears outweigh most people, and none of them is a fat polar bear.
     for (const { re, bounds } of words) {
-        for (const m of sentence.matchAll(re)) out.push({ start: m.index, end: m.index + m[0].length, bounds: cloneBounds(bounds) });
+        for (const m of sentence.matchAll(re)) {
+            const much = STRONGLY.test(m[0]) || STRONGLY.test(sentence.slice(0, m.index) + ' ');
+            const own = Object.fromEntries(Object.entries(bounds.pct || {}).map(([k, v]) => [k, !much ? v : /Above$/.test(k) ? Math.max(v, 0.8) : Math.min(v, 0.2)]));
+            out.push({ start: m.index, end: m.index + m[0].length, bounds: { ...cloneBounds(bounds), own } });
+        }
     }
     const measures = [];
     for (const m of sentence.matchAll(HEIGHT_TEXT)) {
@@ -494,6 +517,8 @@ function compileRequests(spec, defs, noteRefs) {
             if (!defs[k]) fail(path, `field "${f.match}" names "${k}", which is not a generator`);
         }
     }
+    // The cast's words for favorite kinks: { key, words: word -> item, values }, one for each generator of them.
+    const kinkWords = [];
     // Optional cast-defined closed vocabulary. A pattern's first capture is the
     // requested text; longest whole labels or aliases win, never invented tags.
     for (const [key, config] of Object.entries(spec.tagFields || {})) {
@@ -517,6 +542,7 @@ function compileRequests(spec, defs, noteRefs) {
         const terms = [...words.keys()].sort((a, b) => b.length - a.length);
         const matchTag = new RegExp('(?<![\\w\\x27’-])(' + terms.map(escapeRe).join('|') + ')(?![\\w\\x27’-])', 'gi');
         const patterns = config.patterns || ['\\b' + escapeRe(key) + '\\s*:\\s*([^.;!?\n]+)'];
+        if (patterns.some(p => /^something$/.test(new RegExp(p, 'i').exec('favorite kinks: something')?.[1]?.trim() ?? ''))) kinkWords.push({ key, words, values });
         for (const pattern of patterns) {
             markers.push({
                 re: new RegExp(pattern, 'gdi'),
@@ -608,7 +634,8 @@ function compileRequests(spec, defs, noteRefs) {
     // "than 90% of his breed": measured against his own species
     const populationOf = word => !word ? null : /^(?:breed|breeds|species|kind|type)$/i.test(word) ? '#species' : populations.get(word.toLowerCase()) || null;
     // sizeBounds.words: [{"match": "...", "pct": {"wAbove": 0.5}}] or with hMin/hMax/wMin/wMax
-    const sizeWords = (spec.sizeBounds?.words || []).map((w, n) => {
+    const castSizes = spec.sizeBounds?.words || [];
+    const sizeWords = [...castSizes, ...(spec.sizeBounds ? SIZE_WORDS.filter(([w]) => !castSizes.some(c => new RegExp(c.match, 'i').test(w))).map(([, match, pct]) => ({ match, pct })) : [])].map((w, n) => {
         const at = `${path}.sizeBounds.words[${n}]`;
         if (typeof w?.match !== 'string') fail(at, 'needs a match pattern');
         let re;
@@ -1174,13 +1201,38 @@ function compileRequests(spec, defs, noteRefs) {
     // said about him still gets a row with everything rolled.
     const RELATION_PIECE = /^(?:(?:he(?:'s| is)|they(?:'re| are)|is|are|was|were)\s+)?(?:clearly\s+|obviously\s+)?(?:dating|married to|engaged to|in love with|(?:boy|girl)friends? (?:of|with)|partners? (?:of|with)|mates? (?:of|with)|(?:best )?friends? (?:of|with)|roommates? (?:of|with)|together with|close to|related to|brothers? (?:of|with)|knew|knows|met)\b/i;
     const OTHERS_PIECE = /^(?:the\s+)?[\w'’ -]{1,40}?['’]s\s+(?:boyfriend|girlfriend|partner|mate|friend|best friend|roommate|husband|lover|brother)\b/i;
+    // "hypershitting" and "hyper-shitting" are the cast's "hyper shitting".
+    const hyperWords = [...new Set(kinkWords.flatMap(k => [...k.words.keys()]).filter(w => /^hyper \w/.test(w)).map(w => w.slice(6)))].sort((a, b) => b.length - a.length);
+    const hyperJoined = hyperWords.length ? new RegExp(`\\bhyper-?(?=(?:${hyperWords.map(escapeRe).join('|')})(?![\\w'’-]))`, 'gi') : /(?!)/g;
+    // Play he is described in the middle of, or in the gear for ("in a loaded diaper", "pissing as he walks"),
+    // is one of his favorites, also when the description leaves it at that.
+    function shownKinks(text) {
+        const out = {};
+        for (const { key, words, values } of kinkWords) {
+            const got = new Set();
+            for (const d of text.split(/[;\n]+/)) {
+                if (/^\s*[a-z][a-z /-]{0,30}:/i.test(d)) continue;
+                for (const [w, item] of words) {
+                    if (typeof item !== 'string' || /^edging$/.test(w) || /\bclothes\b/.test(item)) continue;
+                    const doing = /ing$/.test(w), gear = /^diapers?$/.test(w);
+                    if (!doing && !gear) continue;
+                    const m = new RegExp(`(^|.*?[^\\w'’-])${escapeRe(w)}(?![\\w'’-])`, 'i').exec(d);
+                    if (!m || /\b(?:not|never|no|without|stops?|stopped|isn't|isn’t|hates?|smell of|sound of)\s+(?:[\w'’-]+\s+){0,2}$/i.test(m[1])) continue;
+                    if (gear && !/\b(?:in|wear(?:s|ing)?|wore|has|with|filling|fills|loading|loads|soiling|soils)\s+(?:[\w'’,-]+\s+){0,5}$/i.test(m[1])) continue;
+                    got.add(item);
+                }
+            }
+            if (got.size) out[key] = [...got].filter(v => values.includes(v));
+        }
+        return out;
+    }
     const formKeys = Object.keys(spec.forms || {}).map(escapeRe).join('|');
     const formLeadIn = formKeys ? new RegExp(`(?<![\\w'’-])(?:${formKeys})(?:\\s*(?:or|and|\\/)\\s*(?:${formKeys}))+\\s*:\\s*`, 'gi') : /(?!)/g;
     function readEach(list, player) {
         const out = [];
         const mentionsOf = new Map();
         for (const item of [].concat(list || []).slice(0, max)) {
-            const text = plainTraits(typeof item === 'string' ? item : item?.text);
+            const text = plainTraits(typeof item === 'string' ? item : item?.text).replace(hyperJoined, 'hyper ');
             const label = typeof item === 'string' ? '' : String(item?.who ?? '').trim();
             // one description is one person: read it as a single sentence
             // A detail about how he stands with someone else ("dating the cheetah", "the cheetah's
@@ -1290,7 +1342,8 @@ function compileRequests(spec, defs, noteRefs) {
                     if (!said) for (const [k, v] of standingOf(q)) if (!(p.contains[k] ??= []).includes(v)) p.contains[k].push(v);
                 }
             }
-            for (const [k, v] of Object.entries(p.add)) p.add[k] = [...new Set(v)];
+            for (const [k, v] of Object.entries(shownKinks(text))) (p.add[k] ??= []).push(...v);
+            for (const [k, v] of Object.entries(p.add)) p.add[k] = [...new Set(v)].filter(x => typeof x !== 'string' || !v.includes('hyper ' + x));
             // Details that each name forms narrow him to the forms they share: "anthro or feral:
             // feral" is feral. Details that disagree ("anthro; feral") leave either.
             if (p.species.forms?.size > 1) {
@@ -1345,6 +1398,7 @@ function compileRequests(spec, defs, noteRefs) {
     const label = (String(spec.rows[firstTier]).match(/^\s*([^{}\s][^{}]*?)\s+\{i\}/) || [])[1] || 'Requested';
     return {
         label,
+        kinks: [...new Set(kinkWords.flatMap(k => k.values))],
         heading: spec.heading || '',
         rows: spec.rows,
         read,
@@ -1670,14 +1724,20 @@ export function compileCast(cast) {
     // With a species, the table is that species' own rows in that form: "taller than 90% of his breed".
     function sizeTable(tier, form, species) {
         if (!requests?.rows?.[tier] || !form) return null;
-        const id = species ? `${tier}|${form}|${species}` : tier;
+        // species that share a body share its table
+        const roll = species && speciesRollOf(tier, form, species);
+        const body = roll && resolved[roll].expand?.[species];
+        const id = species ? `${tier}|${form}|${body ? roll + '|' + body.replace(species, '').replace(/^(?:\{[\w-]+\})+/, '') : species}` : tier;
         if (!sizeTables.has(id)) {
             const table = {};
             const ctx = newContext(seededRandom('size-table-' + id), { player: 'the player' });
             if (species) ctx.person = { species: { names: new Set([species]), forms: new Set([form]) }, tier, fix: {}, contains: {}, add: {} };
+            // a species' own sizes come with the species roll itself, so the rest of the row isn't rolled for them
+            const own = species && speciesRollOf(tier, form, species);
             for (let n = 0; n < (species ? 300 : 400); n++) {
                 ctx.newItem();
-                try { ctx.fill(requests.rows[tier], { i: 1, ordinal: '1st' }); } catch { continue; }
+                ctx.lineTier = tier;
+                try { if (own) gens[own](ctx); else ctx.fill(requests.rows[tier], { i: 1, ordinal: '1st' }); } catch { continue; }
                 if (!ctx.lineForm || !ctx.lineDims) continue;
                 const t = table[ctx.lineForm] ??= { h: [], w: [] };
                 if (ctx.lineDims.height > 0) t.h.push(ctx.lineDims.height);
@@ -1687,6 +1747,25 @@ export function compileCast(cast) {
             sizeTables.set(id, table);
         }
         return sizeTables.get(id)[form] || null;
+    }
+    // The species generator a tier's rows roll this species of this form from.
+    const speciesRolls = new Map();
+    function speciesRollOf(tier, form, species) {
+        const id = `${tier}|${form}|${species}`;
+        if (!speciesRolls.has(id)) {
+            const seen = new Set(), queue = templateKeys(requests.rows[tier]);
+            let found = null;
+            while (queue.length && !found) {
+                const k = queue.shift(), def = resolved[k];
+                if (!def || seen.has(k)) continue;
+                seen.add(k);
+                if (def.type === 'species') { if (def.items?.[species]?.[form]) found = k; continue; }
+                if (def.type === 'list' && def.template) for (const v of Array.isArray(def.items) ? def.items : Object.keys(def.items || {})) queue.push(...templateKeys(String(v)));
+                if (def.type === 'switch') for (const t of [...(def.cases || []).map(c => c[1]), def.default || '']) queue.push(...templateKeys(t));
+            }
+            speciesRolls.set(id, found);
+        }
+        return speciesRolls.get(id);
     }
     // The largest height and weight a tier's rows can reach in a form.
     const limitOf = (tier, form) => {
@@ -1723,6 +1802,21 @@ export function compileCast(cast) {
                 if (pct.wAbove != null && t.w.length) up('wMin', quantile(t.w, pct.wAbove) + (pct.wAbove >= 1 ? 0 : 1));
                 if (pct.wBelow != null && t.w.length) down('wMax', quantile(t.w, pct.wBelow) - 1);
             }
+        }
+        // His own kind's share comes after everyone's: where no roll of his kind meets both, his kind decides.
+        const kind = b.own && form && (species || (person.species?.names?.size === 1 ? [...person.species.names][0] : null));
+        const mine = kind && sizeTable(person.tier || tier, form, kind);
+        if (mine) {
+            const o = b.own, clamp = (k, list, p, up) => {
+                if (p == null || !list.length) return;
+                const v = quantile(list, p), top = list[list.length - 1], low = list[0];
+                if (up) out[k] = out[k] == null || out[k] > top ? v : Math.max(out[k], v);
+                else out[k] = out[k] == null || out[k] < low ? v : Math.min(out[k], v);
+            };
+            clamp('hMin', mine.h, o.hAbove, true);
+            clamp('hMax', mine.h, o.hBelow, false);
+            clamp('wMin', mine.w, o.wAbove, true);
+            clamp('wMax', mine.w, o.wBelow, false);
         }
         return Object.values(out).some(v => v != null) ? out : null;
     }
@@ -2599,6 +2693,7 @@ export function compileCast(cast) {
         read: (message, player) => (requests ? requests.read(message, player) : []),
         readEach: (list, player) => (requests ? requests.readEach(list, player) : []),
         takesRequests: Boolean(requests),
+        kinks: requests?.kinks || [],
         sceneSizes: Boolean(cast.sceneSizes),
         scale: cast.scale && typeof cast.scale === 'object' ? cast.scale : null,
         requestLabel: requests ? requests.label : 'Requested',
