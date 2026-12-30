@@ -34,6 +34,30 @@ test('a draft the model is still arguing over is left in the reasoning', () => {
 });
 
 test('with no notes, or nothing after them, there is nothing to move', () => {
-    for (const r of [undefined, '', notes, `${notes}\n\n`, reply, 'The player is not done.']) assert.equal(replyInReasoning(r), null);
+    for (const r of [undefined, '', notes, `${notes}\n\n`, 'The player is not done.']) assert.equal(replyInReasoning(r), null);
     assert.equal(replyInReasoning(`${notes}\n\n${reply}\n\nNotes done.`).reply, reply);
+});
+
+const loose = 'Let me plan this beat.\n\nRowan wants company. Maybe he sits. Actually, he stands.\n\nLet me write the scene.';
+
+test('a whole scene is found when the notes never came to their last line', () => {
+    assert.deepEqual(replyInReasoning(`${loose}\n\n${reply}`), { notes: loose, reply });
+    assert.deepEqual(replyInReasoning(reply), { notes: '', reply });
+    assert.equal(replyInReasoning(`${loose}\n\n${reply}\n\nWait, check the tags.`).reply, reply);
+});
+
+test('a scene whose state block was left open gets its closing tag', () => {
+    assert.equal(replyInReasoning(`${loose}\n\n${reply.replace('\n</state>', '')}`).reply, reply);
+});
+
+test('of several drafts, the last whole one is the reply', () => {
+    const second = reply.replace('19:20 |', '19:25 |');
+    assert.equal(replyInReasoning(`${loose}\n\n${reply}\n\nLet me redo it.\n\n${second}`).reply, second);
+    assert.equal(replyInReasoning(`${loose}\n\n${reply}\n\nLet me redo it.\n\n${header}\n\n*Rowan sets`).reply, reply);
+});
+
+test('unclosed notes with no whole scene after them are left in the reasoning', () => {
+    assert.equal(replyInReasoning(`${loose}\n\n${header}\n\n*Rowan sets his cup down.*`), null);
+    assert.equal(replyInReasoning(`${loose}\n\n*Rowan sets his cup down.*\n\n${state}`), null);
+    assert.equal(replyInReasoning(`${loose}\n\n${header}\n\n*Rowan sets his cup down.*\n\nHmm, the card says otherwise.\n\n${state}`), null);
 });
