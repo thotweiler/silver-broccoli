@@ -66,8 +66,10 @@ scripts work as in any reply, and the last `<state>` block is carried on under t
 
 When a reply comes back empty because the model wrote it inside its reasoning, after the preset's
 line `Notes done.`, the extension moves it into the chat (1.36.0). The planning notes stay in the
-reasoning, and cards and the state block are then handled as in any reply. A reply that arrived
-normally is never touched, and neither is reasoning where the model is still arguing over a draft.
+reasoning, and cards and the state block are then handled as in any reply. When the notes never came to
+that line, a whole scene after them is moved the same way, from its header to the end of its state block
+(1.39.1). A reply that arrived normally is never touched, and neither is reasoning where the model is
+still arguing over a draft.
 
 ### Built-in casts
 
