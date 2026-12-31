@@ -2136,6 +2136,12 @@ export function compileCast(cast) {
                         while (target && !canFill(available, target)) target--;
                         if (target < count) console.warn('[Cast Generator] ' + key + ': only ' + target + ' of ' + count + ' random slots can be filled with compatible entries.');
                     }
+                    // What he is ruled out for is left out of a roll that spreads: nobody else having it would
+                    // otherwise put it first in line for him.
+                    if (def.spread && ctx.person?.passes) {
+                        const out = entries.map((_, i) => i).filter(i => !blocked.has(i) && !ctx.person.passes(`: ${entries[i][0]} |`));
+                        if (canFill(entries.map((_, i) => i).filter(i => !blocked.has(i) && !out.includes(i)), target)) out.forEach(i => blocked.add(i));
+                    }
                     // As few repeats as the list allows: none while it has enough left that nobody else has.
                     let spare = Infinity;
                     if (others?.size) {
@@ -2593,16 +2599,14 @@ export function compileCast(cast) {
             lineMarks: new Set(),
             // what this row has rolled of anything that spreads: its word -> items
             lineSpread: new Map(),
-            // nobody avoids anybody: for a row that can't be what was asked for any other way
-            alone: false,
             // how many rows of the block have each item: { item -> rows } for one word
             dealt(word) {
                 if (!renderDealt.has(word)) renderDealt.set(word, new Map());
-                return ctx.alone ? new Map() : renderDealt.get(word);
+                return renderDealt.get(word);
             },
-            deal(word, items) {
+            deal(word, items, by = 1) {
                 const rows = ctx.dealt(word);
-                for (const v of new Set(items)) rows.set(v, (rows.get(v) || 0) + 1);
+                for (const v of new Set(items)) rows.set(v, (rows.get(v) || 0) + by);
             },
             used: (scope, key) => bucket(scope === 'render' ? renderUsed : lineUsed, key),
             memo(key, roll) {
@@ -2666,8 +2670,8 @@ export function compileCast(cast) {
             if (item.requests === true) {
                 if (!asked.length) continue;
                 out.push(ctx.fill(requests.heading));
-                // What the player names for one man counts as his from the start, so nobody rolled ahead of him
-                // comes up with it either: { word -> items } for each person.
+                // What the player names for one man is kept for him until his own row is rolled, so nobody rolled
+                // ahead of him comes up with it: { word -> items } for each person.
                 const named = asked.map(person => {
                     const own = new Map();
                     for (const [k, asks] of Object.entries(person.add || {})) {
@@ -2679,6 +2683,7 @@ export function compileCast(cast) {
                 });
                 asked.forEach((person, n) => {
                     ctx.newItem();
+                    for (const [word, items] of named[n]) ctx.deal(word, items, -1);
                     let tier = person.tier || requests.tierFromRoll(ctx);
                     ctx.person = person;
                     ctx.lineTier = tier;
@@ -2692,12 +2697,7 @@ export function compileCast(cast) {
                         // A row with something the player ruled out for him is rolled again.
                         const roll = t => {
                             let row = rollOnce(t);
-                            // What nobody else has can be just what he is ruled out for: then he rolls as if alone.
-                            for (let k = 0; person.passes && !person.passes(row) && k < 300; k++) {
-                                ctx.alone = k >= 100;
-                                row = rollOnce(t);
-                            }
-                            ctx.alone = false;
+                            for (let k = 0; person.passes && !person.passes(row) && k < 300; k++) row = rollOnce(t);
                             return row;
                         };
                         // a size asked for with no role asked for: a role whose people can't be that size isn't his
@@ -2724,13 +2724,12 @@ export function compileCast(cast) {
                                 if (meets()) { row = again; tier = other; rolled = ctx.lineSpread; break; }
                             }
                         }
-                        for (const [word, items] of rolled) ctx.deal(word, items.filter(v => !named[n].get(word)?.has(v)));
+                        for (const [word, items] of rolled) ctx.deal(word, items);
                         out.push(row);
                     } catch (err) {
                         if (!(err instanceof RequestMismatchError)) throw err;
                         out.push(`${requests.label} ${n + 1} (${tier}): [MISMATCH - ${err.message} No row for this person this reply: nothing about him is rolled, so he has no name, numbers or card until a later reply's dice.]`);
                     } finally {
-                        ctx.alone = false;
                         ctx.person = null;
                         ctx.lineTier = null;
                     }

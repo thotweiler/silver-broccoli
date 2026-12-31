@@ -39,7 +39,7 @@ test('people asked for together share nothing while there is enough left, anthro
         const rows = ask(['', '', '', ''], s);
         assert.equal(rows.length, 4);
         for (const r of rows) assert.ok(r.length === 3 && !clash(r), String(r));
-        // twelve picks can be stuck with both halves of a pair that never goes together: then one repeat
+        // the last man can be stuck with both halves of a pair that never goes together: then one repeat
         const repeats = 12 - new Set(rows.flat()).size;
         assert.ok(new Set(rows.slice(0, 3).flat()).size === 9 && repeats <= 1, JSON.stringify(rows));
         before += new Set(ask(['', '', '', ''], s, plain).flat()).size < 11;
@@ -87,6 +87,25 @@ test('what the player rules out stays out, also when it is all that nobody else 
         const rows = ask(['', '', '', 'not: golf; not: hotel; not: india; not: juliet; not: echo; not: delta'], s);
         assert.ok(rows[3].length === 3 && !rows[3].some(k => ['golf', 'hotel', 'india', 'juliet', 'echo', 'delta'].includes(k)), String(rows[3]));
     }
+});
+
+test('something ruled out for all of them costs no repeats there is a way around', () => {
+    // eleven items are left for twelve picks, and the last man can be stuck with both halves of a pair
+    for (const s of seeds) {
+        const rows = ask(Array(4).fill('not: golf; not: hotel'), s);
+        assert.ok(rows.every(r => r.length === 3 && !r.includes('golf') && !r.includes('hotel')), JSON.stringify(rows));
+        assert.ok(12 - new Set(rows.flat()).size <= 2 && new Set(rows.slice(0, 3).flat()).size === 9, JSON.stringify(rows));
+    }
+});
+
+test('what is named for somebody who cannot have it is free again for the rest', () => {
+    const f = fixture();
+    f.requests.rows.student = 'Newcomer {i} (student; {who}): Name: Sam | {species} | Likes: {feralLikes}';
+    f.requests.rows.staff = 'Newcomer {i} (staff; {who}): Name: Sam | {species} | Likes: {anthroLikes}';
+    f.requests.tiers.staff = ['staff'];
+    const c = compileCast(f);
+    const socks = seeds.filter(s => ask(['student; likes: socks', 'staff', 'staff', 'staff'], s, c).flat().includes('socks')).length;
+    assert.ok(socks > 200, String(socks));
 });
 
 test('the same row says the same thing wherever it looks', () => {
