@@ -154,6 +154,14 @@ has to come before the dropping one in the row's text.
 `"unique": "render"` keeps it from repeating anywhere in the block (names). When a list is shorter
 than the line, it starts over.
 
+`"spread": "favorite kinks"` (1.40.0), on a `choose` generator with `"once": "line"`, keeps the people of
+one block apart: each row takes items no other row of that block has while there are enough of them left,
+and after that as few repeats as it can, so four roommates rolled together come out with different
+favorites. The next block starts over. Generators with the same word share one count (an anthro's list and
+a feral's of the same things). What a message names for somebody stays his, and counts as taken for everyone
+else in the block, whoever is rolled first. Weights still decide between the items left, so over many blocks
+each item comes up about as often as without it.
+
 Weights are relative: an item at 10 comes up twice as often as one at 5.
 
 ### Body shapes and "next to" lists
