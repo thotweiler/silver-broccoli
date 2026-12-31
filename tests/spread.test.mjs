@@ -129,7 +129,7 @@ if (process.env.CAST_FILE) {
         const c = compileCast(json), own = new Set([...Object.keys(json.generators.anthroKinks.items), ...Object.keys(json.generators.feralKinks.items)]);
         for (const s of seeds.slice(0, 60)) {
             const text = c.render(seededRandom(s), { player: 'James' }, { message: 'x', encounterPool: 'quiet', requested: [1, 2, 3, 4].map(i => ({ who: `roommate ${i} of 4`, text: 'student; freshman' })) });
-            const rows = [...text.matchAll(/^Newcomer \d.*?Favorite kinks: ([^|(]*)/gm)].map(m => m[1].trim().replace(/ at [\d,]+ times their weight a day/g, '').split(/, | and /));
+            const rows = [...text.matchAll(/^Newcomer \d.*?Favorite kinks: ([^|(]*)/gm)].map(m => m[1].trim().replace(/ at [\d,]+ times their weight a day/g, '').split(/, | and /).map(k => k.replace(/ at all hours .*$/, '')));
             assert.equal(rows.length, 4);
             assert.ok(rows.every(r => r.length === 3 && r.every(k => own.has(k))), JSON.stringify(rows));
             assert.ok(12 - new Set(rows.flat()).size <= 1, JSON.stringify(rows));

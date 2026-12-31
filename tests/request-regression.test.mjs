@@ -1107,7 +1107,7 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
         const line='anthro husky; freshman; 25 years old; majoring in Enchanting; temperament: grumpy and sly; favorite kinks: diaper play; interests: boxing and wrestling; dominant style: rough. Over 7 feet tall';
         for(const seed of seeds.slice(0,12)){
             const r=requested(rollRead(actual,[{who:'roommate',text:line}],seed,'','quiet'))[0];
-            const kinks=field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'').split(/, | and /);
+            const kinks=field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'').split(/, | and /).map(k=>k.replace(/ at all hours .*$/,''));
             assert.equal(kinks.length,4,r.slice(0,400));
             assert.ok(kinks.includes('diaper play'));
             const temp=field(r,'Temperament').split(/, | and /);
@@ -1235,7 +1235,7 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
                 assert.match(field(r,'Feral'),/^35,000 lb/,text);
                 assert.match(field(r,'Feral'),rawCast.scale?/; Scale: H\d+f\/W\d+f$/:/sitting or lying on him covers all of him/,text);
                 const kinks=field(r,'Favorite kinks').replace(/ \(his favorites.*$/,'');
-                if(/diaper/.test(text)){assert.match(kinks,/diaper play$/,text);assert.equal(kinks.split(/, | and /).length,4,kinks)}
+                if(/diaper/.test(text)){assert.match(kinks,/diaper play(?: at all hours [^,]*)?$/,text);assert.equal(kinks.split(/, | and /).length,4,kinks)}
                 else assert.equal(kinks.split(/, | and /).length,3,kinks);
                 assert.match(field(r,'Wiping'),/packed/,text);
             }
@@ -1248,7 +1248,7 @@ if(process.env.CAST_FILE&&JSON.parse(readFileSync(process.env.CAST_FILE,'utf8'))
                 assert.equal(field(a,'Default'),'feral cheetah cosmic cat');
                 assert.match(field(a,'Cosmic cat'),/^\[void cosmic cat[^\]]*Maximum Cosmic Cat/);
                 assert.match(field(a,'Feral'),/^23,000 lb/);
-                if(rawCast.requests.tagFields.feralKinks.patterns.some(x=>x.includes('lovers?')))assert.match(field(a,'Favorite kinks'),/diaper play \(his favorites/);
+                if(rawCast.requests.tagFields.feralKinks.patterns.some(x=>x.includes('lovers?')))assert.match(field(a,'Favorite kinks'),/diaper play(?: at all hours [^,(]*)? \(his favorites/);
                 assert.equal(field(b,'Default'),'feral rottweiler hellhound');
                 assert.match(field(b,'Hellhound'),/^\[mire hellhound[^\]]*Maximum Hellhound/);
                 assert.match(field(b,'Feral'),/^65,000 lb/);
