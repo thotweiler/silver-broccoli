@@ -71,6 +71,14 @@ that line, a whole scene after them is moved the same way, from its header to th
 (1.39.1). A reply that arrived normally is never touched, and neither is reasoning where the model is
 still arguing over a draft.
 
+### A state block without its tags
+
+A reply sometimes holds the whole state block with `<state>`, `</state>` or both left out. The chat then
+shows it as loose text with no box and no ending, and the extension can't read it. The extension puts the
+missing tags back as the reply comes in (1.39.2). It knows the block by its first two lines, `As of:` and
+`Present:`. A block that stops before its last section, `World:`, gets its opening tag only, because that
+reply really did stop short. Nothing else in the reply is touched.
+
 ### Built-in casts
 
 A cast listed in `casts/index.json` loads for everyone who installs this copy of the extension.

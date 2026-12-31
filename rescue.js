@@ -3,7 +3,9 @@
 // Some models (GLM on high reasoning) write the whole reply there and stop without closing their
 // reasoning, so the chat gets an empty message. This finds that reply, so index.js can put it in the chat.
 // Notes that never came to that line hold a reply too when a whole scene follows them: its header, then its
-// state block (1.39.1).
+// state block (1.39.1), with or without that block's tags (1.39.2).
+
+import { tagState } from './bare.js';
 
 const NOTES_END = /^[ \t]*[*_]*Notes done\.?[*_]*[ \t]*$/gim;
 const HEADER = /^[ \t]*\[[^\]\n|]*\|[^\]\n]*\][ \t]*$/gm;
@@ -20,7 +22,7 @@ const PLANNING = /^[ \t]*(?:wait\b|hmm+\b|let me (?!know\b)|draft\b|(?:now|then)
 function sceneInReasoning(text) {
     let next = text.length;
     for (const header of [...text.matchAll(HEADER)].reverse()) {
-        let reply = text.slice(header.index, next);
+        let reply = tagState(text.slice(header.index, next));
         next = header.index;
         const state = reply.match(STATE_START);
         if (!state) continue;
