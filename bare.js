@@ -192,6 +192,30 @@ export function stateBlock(text) {
     return [...String(text ?? '').matchAll(/<state>[\s\S]*?<\/state>/gi)].pop()?.[0] ?? '';
 }
 
+const STATE_FIRST = /^[ \t]*[*_]{0,2}As of[*_]{0,2}:[^\n]*\n\s*[*_]{0,2}Present[*_]{0,2}:/gim;
+const STATE_LAST = /^[ \t]*[*_]{0,2}World[*_]{0,2}:/im;
+
+/**
+ * A reply whose state block is missing <state>, </state> or both, with them put back: the block is known by its
+ * own first lines, As of: and Present:, and runs to the end of the reply or to a card after it. A block that never
+ * came to its last section, World:, is left open, because it did stop short. Any other text comes back unchanged.
+ */
+export function tagState(text) {
+    const t = String(text ?? '');
+    if (stateBlock(t)) return t;
+    const open = [...t.matchAll(/<state>/gi)].pop();
+    const at = open ? open.index : [...t.matchAll(STATE_FIRST)].pop()?.index;
+    if (at === undefined) return t;
+    const rest = t.slice(at);
+    const close = rest.match(/\s*<\/state>/i);
+    const card = rest.search(/^[ \t]*<npc>/im);
+    const end = close ? close.index : card < 0 ? rest.length : card;
+    const body = rest.slice(open ? open[0].length : 0, end).trim();
+    const after = rest.slice(end + (close ? close[0].length : 0)).trim();
+    const block = `<state>\n${body}${close || STATE_LAST.test(body) ? '\n</state>' : ''}`;
+    return [t.slice(0, at).trimEnd(), block, after].filter(Boolean).join('\n\n');
+}
+
 /** A state block carried on under a reply that is only cards: the same facts, with the new people under Offscreen. */
 export function carryState(state, people) {
     if (!state) return '';
