@@ -3,7 +3,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
-import { bodySize, everyoneScale } from './scale.js';
+import { bodySize, everyoneScale, partsOf } from './scale.js';
 import { readSystem, parseRead, saidShares, dealShares, readPrompt, saidCardsOnly, saidHere, offscreenPeople } from './read.js';
 import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, cardLines as linesOf, rowLine, presentPeople, withPlayerName, rollInPrompt } from './card.js';
 import { replyInReasoning } from './rescue.js';
@@ -423,17 +423,18 @@ function sceneScale(cast, player, rolled) {
             if (z?.inches) add(z.name, `${z.form}; ${z.lb} lb; ${z.inches} in tall`);
         }
         const tall = (me.height || 5) * 12, heavy = me.weight || 100;
-        const who = new Map(), sized = [{ name: player, form: 'anthro', lb: heavy, h: tall, l: tall, w: me.width || tall / 4 }];
+        const who = new Map(), sized = [{ name: player, form: 'anthro', lb: heavy, h: tall, l: tall, w: me.width || tall / 4, player: true }];
         for (const p of people.values()) {
             const z = bodySize(p.line), said = String(p.line).match(/Scale: ([HW]\d+[af](?:\/W\d+[af])?)((?:\+\w+)*)/);
-            if (z) sized.push({ name: p.name, ...z });
+            const marks = said?.[2].split('+').filter(Boolean) ?? [];
+            if (z) sized.push({ name: p.name, ...z, marks });
             const code = z ? scaleCode(scale, z.h / tall, z.lb / heavy, z.form === 'feral' ? 'f' : 'a') : said?.[1];
-            for (const k of [...(code?.split('/') ?? []), ...(said?.[2].split('+').filter(Boolean).map(x => '+' + x) ?? [])]) who.set(k, [...(who.get(k) ?? []), p.label]);
+            for (const k of [...(code?.split('/') ?? []), ...marks.map(x => '+' + x)]) who.set(k, [...(who.get(k) ?? []), p.label]);
         }
         const rank = k => k[0] === 'H' ? 0 : k[0] === 'W' ? 1 : 2;
         const order = [...who.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
         const lines = order.map(k => scaleRows(scale, [k])[0]?.replace(/^(\S+ \([^)]*\)):/, `$1 for ${who.get(k).join(', ')}:`)).filter(Boolean);
-        return [scale.everyone && everyoneScale(sized, scale.everyone),
+        return [scale.everyone && everyoneScale(sized, scale.everyone, partsOf(cast.json)),
             lines.length && `[SCALE ROWS: next to ${player}, for the people here and the newcomers]\n${lines.join('\n')}`].filter(Boolean).join('\n\n');
     } catch (e) {
         console.error('[Cast Generator] scale rows failed', e);

@@ -199,7 +199,7 @@ function feetText(ft) {
 // (or, for what comes out of a body, of the player's volume). Each rung applies below its number;
 // the last covers everything bigger. Phrases are written for one part ("takes"); a part marked
 // plural gets the plural verb ("take").
-const LADDERS = {
+export const LADDERS = {
     // where the player comes up to: his height divided by theirs
     reachAnthro: [[0.3, 'comes up to his knee'], [0.45, 'comes up to his thigh'], [0.55, 'comes up to his crotch'], [0.64, 'comes up to his gut'],
         [0.74, 'comes up to his chest'], [0.83, 'comes up to his shoulder'], [0.92, 'comes up to his chin'], [1.05, 'comes up to his eyes'], [Infinity, 'stands over his head']],
@@ -224,7 +224,7 @@ const LADDERS = {
     solid: [[0.01, 'is a handful'], [0.05, 'would cover his face'], [0.15, 'would bury his head'], [0.5, 'would bury his upper body'], [1.5, 'would bury all of him'], [Infinity, 'is a pile taller than he is']],
 };
 
-function rung(ladder, x) {
+export function rung(ladder, x) {
     return ladder.find(([upTo]) => x < upTo)[1];
 }
 

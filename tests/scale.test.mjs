@@ -45,11 +45,11 @@ if (process.env.CAST_FILE) {
             for (let i = 0; i < 300; i++) {
                 const text = compiled.render(cryptoRandom, { player: 'James' }, { message: '', encounterPool: 'full' });
                 assert.ok(!/next to James:/.test(text));
-                for (const m of text.matchAll(/Scale: (H\d+[af])\/(W\d+[af])((?:\+\w+)*)/g)) {
-                    for (const c of [m[1], m[2], ...m[3].split('+').filter(Boolean).map(x => '+' + x)]) { seen.add(c); assert.ok(scaleRows(json.scale, [c]).length, c); }
+                for (const m of text.matchAll(/Scale: (?:(H\d+[af])\/)?(W\d+[af])((?:\+\w+)*)/g)) {
+                    for (const c of [...(m[1] ? [m[1]] : []), m[2], ...m[3].split('+').filter(Boolean).map(x => '+' + x)]) { seen.add(c); assert.ok(scaleRows(json.scale, [c]).length, c); }
                 }
             }
-            assert.ok(seen.size >= 10, [...seen].join(' '));
+            assert.ok(seen.size >= (json.scale.H ? 10 : 8), [...seen].join(' '));
         });
     }
 }

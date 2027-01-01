@@ -114,7 +114,7 @@ test('walking in on people with cards sends their Scale rows and rolls nobody ag
 
         // A swipe of that reply uses the same reading.
         C.chat.push({ is_user: false, mes: '<state>\nPresent: James; Ivo Marsh\n◆ Ivo Marsh\nOffscreen:\n- —\n</state>' });
-        assert.match(await reply('swipe'), /for Ivo Marsh:/);
+        assert.match(await reply('swipe'), /for Ivo Marsh[,:]/);
         await reply('continue');
         assert.equal(asked.length, 1);
 

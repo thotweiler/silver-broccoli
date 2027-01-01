@@ -1,7 +1,9 @@
 // Everyone in the scene against everyone else, and against the place around them (cast option scale.everyone).
 // Worked out each reply from each body's own numbers: whose eyes come where on whom, standing and seated, how many
 // times as wide and as heavy each is as the next, how far a step takes him, how much of a couch he takes up and how
-// he stands in a crowd. The player is one of the people, measured the same way as the rest.
+// he stands in a crowd. The player is one of the people, measured the same way as the rest. What each man's parts take
+// of the other men comes from the cast's own body shapes and ladders; what they do to the player is the Scale table's.
+import { LADDERS, rung } from './generator.js';
 
 const FT = String.raw`(?:(\d+)\s*ft(?:\s*(\d+)\s*in)?|(\d+)\s*in)\b\s*`;
 const measure = (text, after) => { const m = text.match(new RegExp(FT + after, 'i')); return m ? +(m[1] || 0) * 12 + +(m[2] || m[3] || 0) : null; };
@@ -59,11 +61,36 @@ function named(pairs) {
     return [...by].map(([part, whose]) => part.replace('~', list(whose))).join('; ');
 }
 
+/** The parts the cast's scale.everyone.parts asks for, { anthro: { shape, use: [names] }, feral: ... }, read from those shapes. */
+export function partsOf(cast) {
+    const ladders = { ...LADDERS, ...(cast.ladders || {}) };
+    const read = ({ shape, use }) => use.map(name => {
+        const f = cast.generators?.[shape]?.fits?.parts?.find(p => p.part === name);
+        if (!f) return null;
+        const of = Object.entries(f.size || f.depth || {});
+        return { name, plural: !!f.plural, scale: f.scale || {}, ladder: ladders[f.ladder || f.takes], size: p => of.reduce((n, [k, x]) => n + x * p[{ height: 'h', width: 'w', length: 'l' }[k]], 0) };
+    }).filter(Boolean);
+    return Object.fromEntries(Object.entries(cast.scale?.everyone?.parts || {}).map(([form, x]) => [form, read(x)]));
+}
+
+const VERBS = [['takes', 'take'], ['covers', 'cover'], ['swallows', 'swallow']];
+/** What one man's parts take of another: "crack takes his head; fupa and armpits take his face". */
+function takes(a, b, parts) {
+    const by = new Map();
+    for (const p of parts) {
+        const by1 = Object.entries(p.scale).reduce((n, [mark, x]) => a.marks?.includes(mark) ? n * x : n, 1);
+        const words = rung(p.ladder, by1 * p.size(a) / b.l).replace(/,.*$/, '');
+        by.set(words, [...(by.get(words) ?? []), p]);
+    }
+    return [...by].map(([words, ps]) => `${list(ps.map(p => p.name))} ${ps.length > 1 || ps[0].plural ? VERBS.reduce((w, [one, many]) => w.replace(new RegExp(`^${one}\\b`), many), words) : words}`).join('; ');
+}
+
 /**
- * The block for these people, [{ name, form, lb, h, w, l }], the player among them. cfg is the cast's
- * scale.everyone, sizes in inches: { seat, place: [{ name, along | up }], crowd: [{ name, form, from, to }] }.
+ * The block for these people, [{ name, form, lb, h, w, l, marks, player }], the player among them. cfg is the cast's
+ * scale.everyone, sizes in inches: { seat, place: [{ name, along | up }], crowd: [{ name, form, from, to }] };
+ * parts is what partsOf read.
  */
-export function everyoneScale(people, cfg = {}) {
+export function everyoneScale(people, cfg = {}, parts = {}) {
     if (!people.length) return '';
     const seat = cfg.seat ?? 18;
     const first = n => n.split(/\s+/)[0];
@@ -85,6 +112,15 @@ export function everyoneScale(people, cfg = {}) {
         });
         out.push('How much wider and heavier each one is than whoever is lighter:');
         heavy.slice(0, -1).forEach((p, i) => out.push(`${p.name}: ${heavy.slice(i + 1).map((q, n) => `${times(p.w / q.w)} ${n ? 'and' : 'as wide and'} ${times(p.lb / q.lb)} ${n ? 'as' : 'as heavy as'} ${q.name}`).join('; ')}.`));
+    }
+    const men = heavy.filter(p => !p.player && parts[p.form]?.length);
+    if (men.length > 1) {
+        out.push("What each one's parts take of the others:");
+        for (const a of men) {
+            const on = new Map();
+            for (const b of men) if (b !== a) { const t = takes(a, b, parts[a.form]); on.set(t, [...(on.get(t) ?? []), b.name]); }
+            out.push(`${a.name}. ${[...on].map(([t, who]) => `On ${list(who)}: ${t}.`).join(' ')}`);
+        }
     }
     out.push(`One step covers: ${each(p => feet(STEP * p.h))}.`);
     for (const t of cfg.place || []) {

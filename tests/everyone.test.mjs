@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bodySize, everyoneScale } from '../scale.js';
+import { bodySize, everyoneScale, partsOf } from '../scale.js';
 import { scaleCode, compileCast, cryptoRandom } from '../generator.js';
 import { parseRows, rowLine } from '../card.js';
 
@@ -62,6 +62,23 @@ test('the place and the crowd are measured against everyone, the player alone in
     assert.ok(!/taller one|heavier/.test(solo));
 });
 
+test('what each man takes of the others comes from the cast\'s own shapes, and the player is left to the Scale rows', () => {
+    const parts = partsOf({
+        ladders: { sit: [[0.9, 'covers him to the knees, and his shins stick out'], [9, 'covers all of him, with nothing out']] },
+        generators: { shape: { fits: { parts: [
+            { part: 'sitting on him', takes: 'cover', ladder: 'sit', size: { width: 1, height: 0.07 } },
+            { part: 'crack', takes: 'into', depth: { width: 0.22 } }, { part: 'armpits', takes: 'into', plural: true, depth: { width: 0.12 } },
+            { part: 'asshole', takes: 'hole', size: { width: 0.13 }, scale: { mire: 1.4 } }, { part: 'cock', takes: 'cock' }] } } },
+        scale: { everyone: { parts: { anthro: { shape: 'shape', use: ['sitting on him', 'crack', 'armpits', 'asshole', 'not there'] } } } },
+    });
+    const t = everyoneScale([ray, hadi, { ...james, player: true }], cfg, parts);
+    assert.match(t, /^Ray\. On Hadi: sitting on him covers all of him; crack takes his head and shoulders; armpits take his head; asshole covers his mouth and nose\.$/m);
+    assert.match(t, /^Hadi\. On Ray: sitting on him covers him to the knees; crack takes his head; armpits take his face; asshole covers his mouth and nose\.$/m);
+    assert.ok(!/On James|^James\. On/m.test(t), t);
+    assert.match(everyoneScale([{ ...ray, marks: ['mire'] }, hadi], cfg, parts), /On Hadi: .*asshole covers his face\.|On Hadi: .*asshole swallows his head\./);
+    assert.ok(!/take of the others/.test(everyoneScale([ray, { ...james, player: true }], cfg, parts)), 'nobody else here');
+});
+
 test('two people with one first name keep their whole names', () => {
     const t = everyoneScale([{ ...ray, name: 'Ray Stone' }, ray, james]);
     assert.match(t, /Ray Stone/);
@@ -81,8 +98,9 @@ if (process.env.CAST_FILE) {
             const rows = parseRows(compiled.render(cryptoRandom, { player: 'James' }, { message: '', encounterPool: 'full' }));
             const people = rows.map(r => ({ name: r.fields.get('Name'), ...bodySize(rowLine(r, 'Body', json.card)) }));
             for (const p of people) assert.ok(p.h && p.w && p.lb, JSON.stringify(p));
-            const t = everyoneScale([...people.slice(0, 5), james], json.scale.everyone);
+            const t = everyoneScale([...people.slice(0, 5), { ...james, player: true }], json.scale.everyone, partsOf(json));
             assert.ok(!/undefined|NaN|~/.test(t), t);
+            assert.ok(/take of the others/.test(t), t);
             n += people.length;
         }
         assert.ok(n > 100);
