@@ -161,7 +161,7 @@ export function rerollText(text, name, asked, message) {
 
 const ALSO = [[/^(?:favou?rite )?(?:kinks?|fetish(?:es)?)$/, 'favorite kinks'], [/^(?:interests?|hobb(?:y|ies))$/, 'interests'], [/^(?:temperaments?|personality(?: traits?)?)$/, 'temperament'],
     [/^(?:motivations?|goals?|wants?)$/, 'motivation'], [/^(?:dom(?:inan(?:t|ce)|ination)?(?: styles?)?)$/, 'dominant style'], [/^(?:major|degree|program|studies|department)$/, 'field'], [/^(?:year|rank|class)$/, 'standing'],
-    [/^(?:job|work|profession)$/, 'occupation'], [/^(?:voice|speech|accent|way of (?:talking|speaking))$/, 'speech'], [/^(?:backstory|background|past|biography|bio)$/, 'history'], [/^(?:looks?|coat|fur|markings?|appearance)$/, 'appearance'],
+    [/^(?:job|work|profession)$/, 'occupation'], [/^(?:voice|speech|accent|way of (?:talking|speaking))$/, 'speech'], [/^(?:backstory|background|past|biography|bio)$/, 'history'], [/^(?:coat|fur|pelt|scales|hide|markings?|(?:(?:coat|fur|scale) )?colou?r(?:s|ing|ation)?)$/, 'coloring'], [/^(?:looks?|coat|fur|pelt|scales|hide|markings?|(?:(?:coat|fur|scale) )?colou?r(?:s|ing|ation)?|appearance)$/, 'appearance'],
     [/^(?:relationship|role|status)$/, 'current status'], [/^(?:sexuality|sexual orientation)$/, 'orientation'], [/^(?:mannerisms?|manner)$/, 'body manner'], [/^(?:breed traits?|nature)$/, 'breed nature'],
     [/^(?:body|size|weight|height|width|build)$/, 'body'], [/^(?:species|breed|kind|animal|form)$/, 'species'], [/^wiping(?: level)?$/, 'wiping']];
 
@@ -170,8 +170,9 @@ export function lineFor(label, cfg) {
     const l = norm(label).replace(/^(?:his|the)\s+/, '').replace(/\s+(?:line|list)$/, '');
     const own = x => (cfg?.lines || []).find(([a, , more]) => [a, ...(more || [])].some(y => norm(y) === x))?.[0];
     if (own(l)) return own(l);
-    const meant = ALSO.find(([re]) => re.test(l))?.[1];
-    return meant === 'species' ? 'Species' : (meant && own(meant)) || '';
+    // Where the cast keeps no line of its own for his colors, they are part of his looks.
+    const meant = ALSO.filter(([re]) => re.test(l)).map(([, x]) => x);
+    return meant.includes('species') ? 'Species' : meant.map(own).find(Boolean) || '';
 }
 
 const NATURE = /^(?:all\s+)?\d+\s+(?:very\s+strong\s+)?traits?\s*\(([^()]*)\)$/i;
@@ -266,6 +267,10 @@ export function changeCard(body, steps, cfg, dice) {
         }
         return null;
     };
+    const colors = value => {
+        if (value) put('Coloring', value);
+        else if (at('Coloring')) { lines.splice(lines.indexOf(at('Coloring')), 1); changed.set('Coloring', ''); }
+    };
     const newBody = (details, ok) => {
         const was = at('Body')?.value ?? '', r = rolled('Body', details, ok);
         if (!r) return false;
@@ -273,6 +278,8 @@ export function changeCard(body, steps, cfg, dice) {
         const kind = v => norm(v.split(';')[0]);
         const nature = kind(was) !== kind(r.v) && dice.line(r.row, 'Breed nature');
         if (nature) put('Breed nature', nature);
+        const breed = v => kind(v).replace(/^(?:anthro|feral) | (?:hellhound|cosmic cat)$/g, '');
+        if (breed(was) !== breed(r.v)) colors(dice.line(r.row, 'Coloring'));
         agree('Body', was);
         return true;
     };
@@ -322,6 +329,8 @@ export function changeCard(body, steps, cfg, dice) {
             const size = at('Body')?.value.split(';').slice(1).join(';'), mark = dice.line(r.row, 'Body').split(';')[0];
             if (size) put('Body', `${mark};${size}`);
             put(label, r.v);
+            // A hellhound who is one color all over has no coloring of his breed's left.
+            if (!dice.line(r.row, 'Coloring')) colors('');
             agree(label, was);
             done.push(`${s.verb ?? 'set'} ${says}`);
             continue;
@@ -366,6 +375,7 @@ export function changeCard(body, steps, cfg, dice) {
         done.push(`${verb} ${says}`);
         // Out of undergraduate years, or back into them, his body is that standing's.
         if (norm(label) === 'standing' && GRAD.test(was) !== GRAD.test(at(label).value)) newBody(factsOf(text(), ['age']));
+        if (label === 'Coloring') agree(label, was);
         // What his prose says of an age, a year or work has to go along, which only the model can write.
         if (FACTS.has(norm(label)) && norm(label) !== 'name' && was && PROSE.some(p => word(was).test(at(p)?.value ?? ''))) agree(label, was);
     }
@@ -433,7 +443,7 @@ export function changeRequest({ changes, message, player, form }) {
     ].filter(Boolean).join('\n\n');
     const prompt = [`[${String(player).toUpperCase()}'S MESSAGE]\n"""\n${String(message).trim()}\n"""`, ...changes.map(({ name, body, left }) => {
         const asked = left.map(ASKED).filter(Boolean), agree = left.filter(s => s.verb === 'agree');
-        return `[CARD OF ${name.toUpperCase()}]\n${body}\n\n[WHAT IS DIFFERENT ABOUT ${name.toUpperCase()}]\n${[...asked.map(a => `- ${a}`), ...agree.map(s => `- ${s.label} is now "${s.words.replace(/;\s*Scale:.*$/, '')}"; it was "${s.was.replace(/;\s*Scale:.*$/, '')}"`)].join('\n')}`;
+        return `[CARD OF ${name.toUpperCase()}]\n${body}\n\n[WHAT IS DIFFERENT ABOUT ${name.toUpperCase()}]\n${[...asked.map(a => `- ${a}`), ...agree.map(s => `- ${s.label} is now "${s.words.replace(/;\s*Scale:.*$/, '')}"${s.was ? `; it was "${s.was.replace(/;\s*Scale:.*$/, '')}"` : ''}`)].join('\n')}`;
     }), `Write the lines that change for ${changes.map(c => c.name).join(' and ')}.`].join('\n\n');
     return { system, prompt };
 }

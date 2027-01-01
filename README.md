@@ -73,6 +73,13 @@ that line, a whole scene after them is moved the same way, from its header to th
 (1.39.1). A reply that arrived normally is never touched, and neither is reasoning where the model is
 still arguing over a draft.
 
+### The story state, with its tags or without (1.43.0)
+
+The state block opens with its `As of:` line, has `Present:` under it, and runs to the end of the reply. The
+narrator puts `<state>` and `</state>` around it, and a reply can come with either or both left out. The
+extension finds the block by those first lines (`state.js`), so the scene's people, sizes and encounter pool
+are read from it all the same. The reply itself stays as it was written.
+
 ### Built-in casts
 
 A cast listed in `casts/index.json` loads for everyone who installs this copy of the extension.
@@ -114,6 +121,11 @@ Generator types:
   e.g. `" at {hyperTimes} times their weight a day"`.
 - `species`: `items` maps each species to a weight per form, e.g. `{"anthro": 11, "feral": 11}`;
   the result is `{form} {species}`. `expand` rolls a base for species that need one.
+- `bySpecies` (1.43.0): an item from a list of the row's own species, such as his coloring: `items` maps each
+  species to a list or an object of weights, and an item can roll other generators. `format` is the text it goes
+  in (`" | Coloring: {it}"`), so a row with nothing to say shows nothing. It comes after the species in the row's
+  text. A species without a list, a kind the cast has no rows for, and a row with a mark named in `unless` (a
+  hellhound who is black all over) get nothing. A request's `fix` stands for anyone.
 - `body`: sizes worked out from a rolled weight. `weight` names the generator that rolls it.
   The box (height x width x length) holds `weight / density` cubic feet. `width` and `length`
   are each divided by height, either one number or `[[weight, value], ...]` points with a smooth
@@ -301,6 +313,11 @@ AI to write down details of its own: `requests.readDetails` is a phrase that joi
 details in the question, such as "for a hellhound, his type and tier, with the tier as a word"
 (1.17.0).
 
+`requests.written` (1.43.0) lists details that go on his row exactly as they are written: the generator each one
+stands in for, and the names it goes by, such as `{"coloring": ["coloring", "coat", "fur"]}`. "coloring: fox red,
+with big white patches" is his coloring word for word, and its words say nothing else about him, so he isn't read as
+a fox or as big.
+
 ### Read by words
 
 Every time a reply is generated, the extension reads your latest message first. A cast with a
@@ -483,7 +500,8 @@ each person's own numbers, the player one of them:
   what they do to the player stays in the Scale rows;
 - how much of a thing in the place each takes up (`along`), or where its top comes to on him (`up`);
 - what each man's own body hides from him while he stands (`sight`): the floor in front of an anthro, whose
-  belly juts `jut` of his width at `at` of his height, and whoever is under or behind a feral;
+  belly juts `jut` of his width at `at` of his height, and whoever is under or behind a feral; and from how
+  near he has the whole face of somebody shorter in view, both on their feet (1.43.0);
 - how far his own smell reaches, strong and then faint (`smell`): `strong` and `faint` are for a man of `lb`
   pounds and grow with the cube root of weight, times `marks` for a marked row (`mire`);
 - the sizes of other things in the place, as you write them (`things`);
@@ -592,7 +610,8 @@ line for each one the message changes or replaces.
 
 - **Changing a card.** The dice and plain text change the line itself (`edit.js`): a list keeps what it has and
   gets the new thing, or loses one; a line can be set, or rolled again by itself; a new weight, height, breed or
-  hellhound type comes with a body to match. Only prose (looks, history) goes back to the AI, and only when it says
+  hellhound type comes with a body to match, and a new breed with a coloring of its own where the card has a Coloring
+  line (1.43.0); "make his fur black" sets that line. Only prose (looks, history) goes back to the AI, and only when it says
   something that no longer holds, such as his old age. The reply gets the whole card, and his lorebook entry is
   updated where it is. Every other line stays word for word.
 - **Rerolling somebody** gives you a new person: name, body, personality and history all rolled, with only what

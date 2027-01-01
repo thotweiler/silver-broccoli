@@ -5,6 +5,7 @@
 // cast's card section lists, so the narrator never copies a row and its reasoning has nothing to draft.
 
 import { seededRandom } from './generator.js';
+import { findState, stateText } from './state.js';
 
 const ROW_LINE = /^([A-Z][A-Za-z' -]*? \d+)(?: \(([^)\n]*)\))?: (Name: .*)$/;
 const FIELD_START = /^[A-Z][^|:\n]{0,60}: /;
@@ -280,12 +281,12 @@ export function cardNextTos(text, player) {
 
 /** Each person's Next to line in the last <state> block, by name: { name: value }. */
 export function stateNextTos(text, player) {
-    const m = [...String(text || '').matchAll(/<state>([\s\S]*?)<\/state>/gi)].pop();
+    const state = stateText(text);
     const out = {};
-    if (!m) return out;
+    if (!state) return out;
     let name = null;
     const label = new RegExp(`^\\s*-\\s*Next to ${escapeRe(player)}\\s*:\\s*(.*)$`, 'i');
-    for (const line of m[1].split('\n')) {
+    for (const line of state.split('\n')) {
         const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
         if (h) { name = h[1].trim(); continue; }
         const n = line.match(label);
@@ -300,20 +301,20 @@ export function stateNextTos(text, player) {
  * it); heading is the person's ◆ line. Anyone off the block's Present line loses his Next to lines.
  */
 export function fillNextTo(text, player, lookup) {
-    const all = [...String(text || '').matchAll(/<state>([\s\S]*?)<\/state>/gi)];
-    const m = all.pop();
+    const s = findState(text);
     const filled = [];
-    if (!m) return { text, filled };
+    if (!s) return { text, filled };
+    const state = text.slice(s.from, s.to);
     let name = null, heading = '';
     const label = new RegExp(`^(\\s*-\\s*Next to ${escapeRe(player)}\\s*:\\s*)(.*)$`, 'i');
     const others = /^\s*-\s*Next to others\s*:/i;
     // Someone off the Present line is out of the scene: his entry keeps what he knows and wants, and his
     // Next to lines come out, to come back from the dice when he is present again.
-    const present = m[1].match(/^\s*Present\s*:(.*)$/im)?.[1];
+    const present = state.match(/^\s*Present\s*:(.*)$/im)?.[1];
     const isPresent = who => present == null || [who, who.split(/\s+/)[0]].some(w => w.length > 1 &&
         new RegExp(`(?<![\\w'’-])${escapeRe(w)}(?![\\w'’-])`, 'i').test(present));
     const removed = [];
-    const lines = m[1].split('\n').filter(line => {
+    const lines = state.split('\n').filter(line => {
         const h = line.match(/^\s*◆\s*([^(\n]+?)\s*(?:\(|$)/);
         if (h) { name = h[1].trim(); return true; }
         if (name && norm(name) !== norm(player) && !isPresent(name) && (label.test(line) || others.test(line))) { if (!removed.includes(name)) removed.push(name); return false; }
@@ -332,8 +333,7 @@ export function fillNextTo(text, player, lookup) {
         filled.push(name);
         return n[1] + want;
     });
-    const start = m.index + m[0].indexOf(m[1]);
-    return { text: text.slice(0, start) + kept.filter(l => l !== null).join('\n') + text.slice(start + m[1].length), filled, removed };
+    return { text: text.slice(0, s.from) + kept.filter(l => l !== null).join('\n') + text.slice(s.to), filled, removed };
 }
 
 /** The next to list of a row's own body (his form's, or the graduate one for a graduate standing). */

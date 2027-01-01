@@ -1264,13 +1264,29 @@ function compileRequests(spec, defs, noteRefs) {
         });
         return { text: out.replace(/(?:[ \t]*[;,])+(?=[ \t]*(?:;|\n|$))/g, '').replace(/^[\s;,]+/, '').trim(), tests };
     }
+    // A detail that goes on his row exactly as it is written ("coloring: fox red, with a white chest"). Its
+    // words are about that one thing, so they are lifted out before the rest is read for who he is.
+    const written = Object.entries(spec.written || {}).map(([key, labels]) => {
+        if (!defs[key]) fail(path, `written names "${key}", which is not a generator`);
+        return { key, re: new RegExp(`^(?:${[].concat(labels).map(escapeRe).join('|')})\\s*:\\s*(.*\\S)`, 'i') };
+    });
+    function takeWritten(text) {
+        const fix = {};
+        const rest = String(text ?? '').split(/\s*[\n;]+\s*/).filter(piece => {
+            const hit = written.map(({ key, re }) => [key, re.exec(piece.trim())?.[1]]).find(([, said]) => said);
+            if (hit) fix[hit[0]] ??= hit[1].replace(/[|{}]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s.]+$/, '').trim();
+            return !hit;
+        });
+        return Object.keys(fix).length ? { rest: rest.join('; '), fix } : { rest: text, fix };
+    }
     const formKeys = Object.keys(spec.forms || {}).map(escapeRe).join('|');
     const formLeadIn = formKeys ? new RegExp(`(?<![\\w'’-])(?:${formKeys})(?:\\s*(?:or|and|\\/)\\s*(?:${formKeys}))+\\s*:\\s*`, 'gi') : /(?!)/g;
     function readEach(list, player) {
         const out = [];
         const mentionsOf = new Map();
         for (const item of [].concat(list || []).slice(0, max)) {
-            const { text, tests } = takeRuledOut(plainTraits(typeof item === 'string' ? item : item?.text).replace(hyperJoined, 'hyper '));
+            const own = takeWritten(typeof item === 'string' ? item : item?.text);
+            const { text, tests } = takeRuledOut(plainTraits(own.rest).replace(hyperJoined, 'hyper '));
             const label = typeof item === 'string' ? '' : takeRuledOut(item?.who).text;
             for (const w of item?.avoid || []) { const t = ruledOut(w); if (t) tests.push(t); }
             // one description is one person: read it as a single sentence
@@ -1410,6 +1426,7 @@ function compileRequests(spec, defs, noteRefs) {
                     ?.replace(/\b(?:anthro|feral|anthropomorphic)\b/gi, ' ').replace(/[.,!?*]+/g, ' ').replace(/\s+/g, ' ').trim();
                 if (kind && /^[\p{L}][\p{L}'’ -]{0,40}$/u.test(kind) && !/\b(?:any|random|unknown|unspecified|none)\b/i.test(kind)) p.literalSpecies = kind;
             }
+            Object.assign(p.fix, own.fix);
             p.who = label || found.find(q => q.who)?.who || undefined;
             if (tests.length) p.passes = row => tests.every(t => t(row));
             mentionsOf.set(p, distinct);
@@ -2213,6 +2230,25 @@ export function compileCast(cast) {
                     const tpl = literal && expand[species]?.startsWith(species) ? literal + expand[species].slice(species.length).replace(/^(?:\{[A-Za-z][\w-]*\})+/, '') : expand[species];
                     const name = tpl ? ctx.fill(tpl) : literal || species;
                     return ctx.fill(format, { form, species: name });
+                };
+                break;
+            }
+            case 'bySpecies': {
+                // A roll from a list of the row's own species: "items": {"Akita": [...], "red fox": {"...": 3}}.
+                // It comes after the species in the row's text. A species without a list, a kind the cast has no rows
+                // for, and a row with a mark in "unless" get nothing; what the message asked for stands for anyone.
+                const tables = new Map(Object.entries(def.items || {}).map(([sp, items]) => [sp, new Table(entriesOf(items, `${path}.items.${sp}`), `${path}.items.${sp}`)]));
+                if (!tables.size) fail(path, 'items must map species to lists');
+                const format = def.format ?? '{it}', unless = def.unless ?? [];
+                if (typeof format !== 'string' || !format.includes('{it}')) fail(path, 'format must be text with {it} in it');
+                if (!Array.isArray(unless) || unless.some(m => typeof m !== 'string' || !m)) fail(path, 'unless must be a list of marks');
+                noteRefs(key, format, new Set(['it']));
+                for (const t of tables.values()) t.values.forEach(v => noteRefs(key, v));
+                gens[key] = ctx => {
+                    const asked = ctx.person?.fix?.[key];
+                    const table = ctx.person?.literalSpecies || unless.some(m => ctx.lineMarks.has(m)) ? undefined : tables.get(ctx.lineSpecies);
+                    const it = asked ?? (table && ctx.fill(table.values[table.index(ctx.rng)]));
+                    return it ? ctx.fill(format, { it: String(it).trim() }) : '';
                 };
                 break;
             }
