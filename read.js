@@ -65,9 +65,14 @@ export function saidHere(answer, names) {
     return [...out, ...rest.filter(n => first(n).length > 1 && hasName(line, first(n)) && rest.filter(m => first(m).toLowerCase() === first(n).toLowerCase()).length === 1)];
 }
 
+/** What an Offscreen line says of somebody whose card was made before the story got to him. */
+export const UNSEEN = 'yet to come into the story';
+
 /**
  * The state block's Offscreen lines, for the reader, each with what kind of person he is when his row is
- * kept (kinds: name -> "anthro Newfoundland"), since the player often names people by that alone.
+ * kept (kinds: name -> "anthro Newfoundland"), since the player often names people by that alone. Somebody
+ * yet to come into the story has his card and his row all the same, so the reader isn't told that part: it
+ * would take him for a new character and have him rolled again.
  */
 export function offscreenPeople(state, kinds = {}) {
     const lines = String(state ?? '').split('\n');
@@ -79,7 +84,8 @@ export function offscreenPeople(state, kinds = {}) {
         if (!/^[ \t]*[-*•]/.test(l)) break;
         if (/\p{L}/u.test(l)) out.push(l.trim());
     }
-    return out.map(l => {
+    return out.map(line => {
+        const l = line.replace(new RegExp(`(:\\s*)${UNSEEN}[\\s;,.]*`, 'i'), '$1').trimEnd();
         const name = Object.keys(kinds).find(n => l.replace(/^[-*•\s_]+/, '').toLowerCase().startsWith(n.toLowerCase()));
         if (!name || !kinds[name]) return l;
         const end = l.toLowerCase().indexOf(name.toLowerCase()) + name.length;

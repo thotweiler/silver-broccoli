@@ -727,7 +727,7 @@ async function cardsAsked(id, type, job) {
             const mine = rows.filter(r => cards.has(r.label));
             const status = r => cards.get(r.label).find(w => /^current status$/i.test(w.label))?.value || r.note;
             const state = renamedAll(stateBlock(text) || storyBefore(id).state, swaps);
-            out = [...mine.map(r => shortCard(r, cards.get(r.label))), ...whole, carryState(state, mine.map(r => ({ name: r.fields.get('Name'), status: status(r) })))].filter(Boolean).join('\n\n');
+            out = [...mine.map(r => shortCard(r, cards.get(r.label))), ...whole, carryState(state, mine.map(r => ({ name: r.fields.get('Name'), status: status(r), who: r.note.split(';').slice(1).join(' ') })))].filter(Boolean).join('\n\n');
         } else {
             const added = rows.filter(r => cards.has(r.label) && !before.has(r.label) && !wrote(r));
             if (!added.length && !plan) return;

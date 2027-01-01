@@ -52,7 +52,8 @@ a small prompt of its own: the new rows, the card form the preset already gives 
 card's description and scenario, and the message. That takes the place of the whole preset for that one
 reply. The model writes only what a row can't give (Current status, Appearance, History), the dice fill
 in the rest, and the cards go to the chat's lorebook as always. Streaming, swipes, Stop and regex
-scripts work as in any reply, and the last `<state>` block is carried on under the cards.
+scripts work as in any reply, and the last `<state>` block is carried on under the cards, with each new
+man's line under Offscreen saying he is yet to come into the story (1.40.1).
 
 - A message counts when the AI that reads requests marks it `CARDS ONLY`, or when it says so itself: out
   of character, asks for cards, and says that's all it wants. A message with a scene in it gets the
