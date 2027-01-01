@@ -1,7 +1,8 @@
 // Card requests kept bare (1.37.0).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asksForCards, onlyCards, cardForm, openLines, cardRequest, storyFor, sound, cardsIn, shortCard, diceOnly, stateBlock, carryState, withCards, historyText } from '../bare.js';
+import { asksForCards, onlyCards, cardForm, openLines, cardRequest, storyFor, sound, cardsIn, shortCard, diceOnly, carryState, withCards, historyText } from '../bare.js';
+import { stateBlock } from '../state.js';
 import { parseRows, expandCards, cardTexts } from '../card.js';
 import { parseRead, saidCardsOnly } from '../read.js';
 

@@ -101,6 +101,21 @@ function hides(p, all, cfg) {
     return `${p.name}, all that is under him${behind.length ? `, and behind his rump ${list(behind)}` : ''}`;
 }
 
+/**
+ * How near someone shorter can come with a taller man still seeing his whole face, both on their feet, as inches in
+ * front of the belly: an anthro looks down over the front of it, to the shorter one's chin. Worked out for the
+ * shortest one here, since whoever is taller is in view from nearer. Null for a man nobody's face is below.
+ */
+function facing(p, all, cfg) {
+    const chin = q => (q.form === 'anthro' ? 0.87 : 1) * q.h, mouth = (p.form === 'anthro' ? 0.9 : 1) * p.h;
+    const q = all.filter(x => x !== p && chin(x) < mouth).sort((a, b) => chin(a) - chin(b))[0];
+    if (!q) return null;
+    if (p.form !== 'anthro') return { p, q, gap: 0 };
+    const jut = cfg.jut * p.w, eyes = EYES.anthro.up * p.h;
+    return { p, q, gap: Math.max(0, jut * (eyes - chin(q)) / (eyes - cfg.at * p.h) - jut) };
+}
+const near = n => n < 3 ? 'at any distance' : `from ${feet(n)} off his belly and farther`;
+
 /** How far a man's own smell reaches, strong and then faint: it grows with the size of him, the cube root of his weight. */
 function smells(p, cfg) {
     const by = Math.cbrt(p.lb / cfg.lb) * (p.marks || []).reduce((n, m) => n * (cfg.marks?.[m] ?? 1), 1);
@@ -147,6 +162,14 @@ export function everyoneScale(people, cfg = {}, parts = {}) {
     }
     const bodies = tall.filter(p => !p.player);
     if (cfg.sight && bodies.length) out.push(`What his own body hides from each, standing: ${bodies.map(p => hides(p, all, cfg.sight)).join('; ')}.`);
+    if (cfg.sight) {
+        const by = new Map();
+        for (const f of bodies.map(p => facing(p, all, cfg.sight)).filter(Boolean)) {
+            const key = `${f.q.name}'s whole face ${near(f.gap)}`;
+            by.set(key, [...(by.get(key) ?? []), f.p.name]);
+        }
+        if (by.size) out.push(`Eye to eye with both on their feet, the taller one looking down and the shorter one up: ${[...by].map(([what, who]) => `${list(who)} ${who.length > 1 ? 'see' : 'sees'} ${what}`).join('; ')}.`);
+    }
     if (cfg.smell && bodies.length) out.push(`How far each one's own smell reaches, strong within the first distance and gone past the second: ${bodies.map(p => smells(p, cfg.smell)).join(', ')}.`);
     out.push(`One step covers: ${each(p => feet(STEP * p.h))}.`);
     for (const t of cfg.place || []) {

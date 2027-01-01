@@ -90,6 +90,15 @@ test('what a man\'s own body hides from him, and how far his smell reaches', () 
     assert.ok(!/hides from|smell reaches/.test(everyoneScale([bram, ray], cfg)), 'a cast without them goes without');
 });
 
+test('from how near a taller man on his feet has a shorter one\'s whole face in view', () => {
+    const more = { ...cfg, sight: { jut: 0.3, at: 0.6 } }, eye = people => line(everyoneScale(people, more), 'Eye to eye');
+    const prof = at('Anton Vale', 'anthro lion; 14,000 lb; 9 ft tall; 7 ft wide');
+    // Anton's eyes are 100.4 in up and his belly is out 25.2 in at 64.8 in, so he sees James's chin, 52.2 in up, from 34.1 in out.
+    assert.equal(eye([bram, ray, prof, { ...james, player: true }]), "Eye to eye with both on their feet, the taller one looking down and the shorter one up: Bram and Ray see James's whole face at any distance; Anton sees James's whole face from 9 in off his belly and farther.");
+    assert.equal(eye([{ ...james, player: true }]), '');
+    assert.equal(line(everyoneScale([ray, { ...james, player: true }], cfg), 'Eye to eye'), '', 'a cast without sight goes without');
+});
+
 test('other things in the place are listed with their sizes', () => {
     assert.match(everyoneScale([ray, james], { ...cfg, things: 'a bed 20 ft square, a table 2 ft 6 in high' }), /^Other things here keep one size: a bed 20 ft square, a table 2 ft 6 in high\.$/m);
 });

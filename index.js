@@ -7,9 +7,10 @@ import { bodySize, everyoneScale, partsOf } from './scale.js';
 import { readSystem, parseRead, saidShares, dealShares, readPrompt, saidCardsOnly, saidHere, offscreenPeople } from './read.js';
 import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, cardLines as linesOf, rowLine, presentPeople, withPlayerName, rollInPrompt } from './card.js';
 import { replyInReasoning } from './rescue.js';
+import { stateBlock, stateText } from './state.js';
 import { keepDropDowns } from './drops.js';
 import { cardsNow, talksOfCards, cardGist, saidCards, knownAmong, rerollText, changeCard, changeNotes, changeRequest, linesFor, openFor, mergeLines, rowLike, renamedAll } from './edit.js';
-import { asksForCards, onlyCards, outOfCharacter, sound, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, stateBlock, carryState, withCards, historyText } from './bare.js';
+import { asksForCards, onlyCards, outOfCharacter, sound, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, carryState, withCards, historyText } from './bare.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -74,7 +75,7 @@ function sceneState(type) {
     for (let i = chat.length - 1; i >= 0; i--) {
         const m = chat[i];
         if (m?.is_user || m?.is_system) continue;
-        return String(m?.mes || '').match(/<state>\s*([\s\S]*?)<\/state>/i)?.[1] ?? '';
+        return stateText(m?.mes);
     }
     return '';
 }
@@ -297,9 +298,7 @@ function encounterPool(message, cfg) {
     for (let i = chat.length - 1; i >= 0; i--) {
         const m = chat[i];
         if (m?.is_user || m?.is_system) continue;
-        const raw = String(m?.mes || '');
-        const state = raw.match(/<state>\s*([\s\S]*?)<\/state>\s*$/i);
-        const mode = state?.[1].match(/^Encounter pool:[ \t]*(quiet|open)(?:[ \t]+\([^()\r\n]*\))?[ \t]*\r?$/im)?.[1]?.toLowerCase();
+        const mode = stateText(m?.mes).match(/^Encounter pool:[ \t]*(quiet|open)(?:[ \t]+\([^()\r\n]*\))?[ \t]*\r?$/im)?.[1]?.toLowerCase();
         if (!mode) return 'full';
         if (FULL_POOL.test(message)) return 'full';
         if (cfg?.fullPattern) {

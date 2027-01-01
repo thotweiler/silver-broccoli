@@ -5,6 +5,7 @@
 
 import { cardLines, stripCards } from './card.js';
 import { UNSEEN } from './read.js';
+import { findState } from './state.js';
 
 const norm = s => String(s ?? '').toLowerCase().replace(/[\s_]+/g, ' ').trim();
 
@@ -188,11 +189,6 @@ export function diceOnly(row) {
     return [{ label: 'Current status', value: who || 'new' }, ...(anchors ? [{ label: 'History', value: anchors }] : [])];
 }
 
-/** The last whole <state> block in a text, tags and all, or ''. */
-export function stateBlock(text) {
-    return [...String(text ?? '').matchAll(/<state>[\s\S]*?<\/state>/gi)].pop()?.[0] ?? '';
-}
-
 /**
  * A state block carried on under a reply that is only cards: the same facts, with the new people under Offscreen.
  * That section says where people are, and a card says who he is for good ("lottery roommate in a forest cabin"),
@@ -201,12 +197,12 @@ export function stateBlock(text) {
  */
 export function carryState(state, people) {
     if (!state) return '';
-    const lines = state.split('\n');
+    const lines = (/<state>/i.test(state) ? state : `<state>\n${state}\n</state>`).split('\n');
     const has = (text, word) => new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, 'iu').test(text);
     const present = lines.find(l => /^[ \t]*[*_]{0,2}Present[*_]{0,2}:/i.test(l)) ?? '';
     const met = p => has(state, p.name.match(/^[\p{L}\p{N}]+/u)?.[0] ?? p.name) || (String(p.who ?? '').match(/\p{L}{4,}/gu) || []).some(w => has(present, w));
     const add = people.filter(p => p.name && !state.includes(p.name)).map(p => `- ${p.name}: ${met(p) ? '' : `${UNSEEN}; `}${p.status}`);
-    if (!add.length) return state;
+    if (!add.length) return lines.join('\n');
     const dash = s => /^[\s*_-]*[—–-]?[\s*_]*$/.test(s);
     let at = lines.findIndex(l => /^[ \t]*[*_]{0,2}Offscreen[*_]{0,2}:/i.test(l));
     if (at < 0) {
@@ -223,9 +219,9 @@ export function carryState(state, people) {
 /** New cards put into a reply that has its own prose: before its state block, or at the end. */
 export function withCards(text, cards) {
     const t = String(text ?? '').trimEnd();
-    const at = t.search(/<state>(?![\s\S]*<state>)/i);
+    const at = findState(t)?.start;
     const block = cards.join('\n\n');
-    if (at < 0) return [t, block].filter(Boolean).join('\n\n');
+    if (at === undefined) return [t, block].filter(Boolean).join('\n\n');
     return [t.slice(0, at).trimEnd(), block, t.slice(at)].filter(Boolean).join('\n\n');
 }
 

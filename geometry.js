@@ -1,4 +1,5 @@
 import { bodyModel, projectPose, pairGeometry, surfaceFit } from './postures.js';
+import { stateText } from './state.js';
 // Deterministic nonsexual spatial coordinates. No model calls or random draws.
 function inches(s) {
     const m = String(s).trim().match(/^(?:(\d+)\s*ft(?:\s*(\d+)\s*in)?|(\d+)\s*in)$/i);
@@ -127,7 +128,7 @@ export function geometryContext(chat, playerName, config, {type}={}) {
     chat=generationHistory(chat,type);
     if(![1,2].includes(config?.version))return '';
     const messages=(chat||[]).filter(m=>!m?.is_user&&!m?.is_system&&typeof m?.mes==='string');
-    const state=messages.at(-1)?.mes.match(/<state>\s*([\s\S]*?)<\/state>\s*$/i)?.[1];
+    const state=stateText(messages.at(-1)?.mes);
     if(!state)return '';
     const profiles=new Map();
     for(const msg of messages)for(const match of msg.mes.matchAll(/<npc>\s*([\s\S]*?)<\/npc>/gi)){

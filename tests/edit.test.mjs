@@ -157,6 +157,28 @@ test('a new age, breed or weight goes in, and the lines that tell of the old one
     assert.match(ask.prompt, /- Age is now "27"; it was "23"/);
 });
 
+test('his colors are a line of their own where the cast keeps one, and his looks follow it', () => {
+    const json = structuredClone(cast);
+    json.generators.coloring = { type: 'bySpecies', format: ' | Coloring: {it}', unless: ['dark'], items: { Kuvasz: ['white all over'], Samoyed: ['ivory all over'], rottweiler: ['black, with tan legs'] } };
+    json.generators.species.expand.fox = 'fox{dark} | Anthro: {small}';
+    json.generators.dark = { type: 'list', items: [''], marks: ['dark'] };
+    json.requests.rows.student = json.requests.rows.student.replace('{species}', '{species}{coloring}');
+    json.card.lines.splice(3, 0, ['Coloring', '{Coloring}', ['Coat']]);
+    const c = compileCast(json), cfg2 = json.card;
+    const row = d => parseRows(c.render(seededRandom('col' + seed++), { player: 'James' }, { message: '', encounterPool: 'full', requested: [{ who: 'him', text: d.join('; ') }] }))[0];
+    const dice2 = { tags: c.tagsFor, groups: c.groupsOf, row, line: (r, l) => rowLine(r, l, cfg2) };
+    const ray = giga.replace('\nAppearance', '\nColoring: white all over\nAppearance');
+    for (const label of ['coat', 'fur', 'color', 'coat color', 'markings', 'Coloring']) {
+        const r = changeCard(ray, [{ verb: 'set', label, words: 'black all over' }], cfg2, dice2);
+        assert.equal(at(r.body, 'Coloring'), 'black all over', label);
+        assert.deepEqual(r.left.map(l => [l.verb, l.label, l.was]), [['agree', 'Coloring', 'white all over']]);
+    }
+    assert.equal(changeCard(giga, [{ verb: 'set', label: 'coat', words: 'black all over' }], cfg, dice).left[0].label, 'Appearance', 'a cast without the line');
+    assert.match(at(changeCard(ray, [{ verb: 'set', label: 'species', words: 'rottweiler' }], cfg2, dice2).body, 'Coloring'), /^black, with tan legs$/);
+    assert.equal(at(changeCard(ray, [{ verb: 'set', label: 'weight', words: '6,000 lb' }], cfg2, dice2).body, 'Coloring'), 'white all over');
+    assert.equal(at(changeCard(ray, [{ verb: 'set', label: 'species', words: 'fox' }], cfg2, dice2).body, 'Coloring'), undefined, 'a kind with no coloring of its own');
+});
+
 test('list lines come apart and go back together unchanged', () => {
     for (const v of ['chess', 'chess and baking', 'bondage, diaper play and hyper scat at 5 times their weight a day (his favorites)', 'power, mischief, freedom']) assert.equal(putTogether(takeApart(v, ['hyper scat'])), v);
     assert.equal(putTogether(takeApart('3 traits (proud, reserved, watchful)', [])), '3 traits (proud, reserved, watchful)');
