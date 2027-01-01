@@ -4,6 +4,7 @@
 // setting. The same small request also gets any card a reply was asked for and came back without.
 
 import { cardLines, stripCards } from './card.js';
+import { UNSEEN } from './read.js';
 
 const norm = s => String(s ?? '').toLowerCase().replace(/[\s_]+/g, ' ').trim();
 
@@ -216,11 +217,19 @@ export function tagState(text) {
     return [t.slice(0, at).trimEnd(), block, after].filter(Boolean).join('\n\n');
 }
 
-/** A state block carried on under a reply that is only cards: the same facts, with the new people under Offscreen. */
+/**
+ * A state block carried on under a reply that is only cards: the same facts, with the new people under Offscreen.
+ * That section says where people are, and a card says who he is for good ("lottery roommate in a forest cabin"),
+ * so each line opens by saying nothing of him has happened yet. Somebody the block already has under a first
+ * name, or on its Present line as what he was asked for as (who: "the bartender"), has been met and goes without.
+ */
 export function carryState(state, people) {
     if (!state) return '';
     const lines = state.split('\n');
-    const add = people.filter(p => p.name && !state.includes(p.name)).map(p => `- ${p.name}: ${p.status}`);
+    const has = (text, word) => new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+    const present = lines.find(l => /^[ \t]*[*_]{0,2}Present[*_]{0,2}:/i.test(l)) ?? '';
+    const met = p => has(state, p.name.match(/^[\p{L}\p{N}]+/u)?.[0] ?? p.name) || (String(p.who ?? '').match(/\p{L}{4,}/gu) || []).some(w => has(present, w));
+    const add = people.filter(p => p.name && !state.includes(p.name)).map(p => `- ${p.name}: ${met(p) ? '' : `${UNSEEN}; `}${p.status}`);
     if (!add.length) return state;
     const dash = s => /^[\s*_-]*[—–-]?[\s*_]*$/.test(s);
     let at = lines.findIndex(l => /^[ \t]*[*_]{0,2}Offscreen[*_]{0,2}:/i.test(l));

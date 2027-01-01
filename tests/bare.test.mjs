@@ -85,8 +85,8 @@ test('the dice fill the cards in, and a card nobody wrote still has what they ho
 test('the state block is carried on with the new people under Offscreen', () => {
     const people = [{ name: 'Rami Mansour', status: 'his roommate' }];
     const s = x => `<state>\nAs of: Monday\nPresent: Alex\n${x}Threads:\n- move-in: under way\n</state>`;
-    for (const off of ['Offscreen: —\n', 'Offscreen:\n- —\n', 'Offscreen:\n', '']) assert.equal(carryState(s(off), people), s('Offscreen:\n- Rami Mansour: his roommate\n'), JSON.stringify(off));
-    assert.equal(carryState(s('Offscreen:\n- Kari Lund: gym\n'), people), s('Offscreen:\n- Rami Mansour: his roommate\n- Kari Lund: gym\n'));
+    for (const off of ['Offscreen: —\n', 'Offscreen:\n- —\n', 'Offscreen:\n', '']) assert.equal(carryState(s(off), people), s('Offscreen:\n- Rami Mansour: yet to come into the story; his roommate\n'), JSON.stringify(off));
+    assert.equal(carryState(s('Offscreen:\n- Kari Lund: gym\n'), people), s('Offscreen:\n- Rami Mansour: yet to come into the story; his roommate\n- Kari Lund: gym\n'));
     assert.equal(carryState('', people), '');
     assert.equal(stateBlock(`a ${s('')} b`), s(''));
 });

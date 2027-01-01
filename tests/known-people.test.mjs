@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseRead, readPrompt, readSystem, saidCardsOnly, saidHere, offscreenPeople } from '../read.js';
+import { carryState } from '../bare.js';
 
 const names = ['Ivo Marsh', 'Bram Tolle', 'Bram Okoro'];
 const state = `Present: James; a steady crowd
@@ -19,6 +20,19 @@ test('the Offscreen lines go to the reader with what kind of person each is, and
     assert.equal(offscreenPeople('Offscreen:\n- —\nRelationships:\n- Ivo Marsh → James: friends'), '');
     assert.equal(offscreenPeople('**Offscreen:** Ivo Marsh: asleep\nThreads:\n- x'), '- Ivo Marsh: asleep');
     assert.equal(offscreenPeople(''), '');
+});
+
+test('somebody carded before the story got to him is not called new to the reader (1.40.1)', () => {
+    const made = carryState('<state>\nAs of: Monday\nPresent: James\nOffscreen:\n- —\nThreads:\n- —\n</state>', [{ name: 'Ivo Marsh', status: "James's lottery roommate" }]);
+    assert.match(made, /^- Ivo Marsh: yet to come into the story; James's lottery roommate$/m);
+    assert.equal(offscreenPeople(made, { 'Ivo Marsh': 'anthro Samoyed' }), "- Ivo Marsh (anthro Samoyed): James's lottery roommate");
+    assert.equal(offscreenPeople('Offscreen:\n- Ivo Marsh: Yet to come into the story.'), '- Ivo Marsh:');
+    // Somebody the scene has already had, by his first name or as what he was asked for as, isn't said to be yet to come.
+    const scene = '<state>\nPresent: James; a bartender; three students\nThreads:\n- Kari owes James a drink\n</state>';
+    const line = (name, who) => carryState(scene, [{ name, who, status: 'new here' }]).match(new RegExp(`^- ${name}: (.*)$`, 'm'))[1];
+    assert.equal(line('Ivo Marsh', 'the bartender'), 'new here');
+    assert.equal(line('Kari Lund', 'roommate 1 of 3'), 'new here');
+    assert.equal(line('Bram Tolle', 'roommate 1 of 3'), 'yet to come into the story; new here');
 });
 
 test('with nobody elsewhere the reader is asked exactly what it was before', () => {
