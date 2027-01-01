@@ -3,6 +3,7 @@
 // times as wide and as heavy each is as the next, how far a step takes him, how much of a couch he takes up and how
 // he stands in a crowd. The player is one of the people, measured the same way as the rest. What each man's parts take
 // of the other men comes from the cast's own body shapes and ladders; what they do to the player is the Scale table's.
+// What a man's own body hides from him and how far his smell reaches are worked out here too (1.42.0).
 import { LADDERS, rung } from './generator.js';
 
 const FT = String.raw`(?:(\d+)\s*ft(?:\s*(\d+)\s*in)?|(\d+)\s*in)\b\s*`;
@@ -37,6 +38,8 @@ const PARTS = {
 };
 const EYES = { anthro: { up: 0.93, down: 0.455 }, feral: { up: 1.1, down: 0.65 } };
 const HANDS = 0.43, STEP = 0.415, PAD = 1 / 6;
+// A feral looking back over himself: his eyes stand a tenth of his height above his back, and this share of his length ahead of his rump.
+const LOOK_BACK = 0.94;
 
 const floorOf = (p, pose, seat) => pose === 'down' ? seat + (p.form === 'anthro' ? p.w * PAD : 0) : 0;
 const eyesAt = (p, pose, seat) => floorOf(p, pose, seat) + EYES[p.form][pose] * p.h;
@@ -86,8 +89,28 @@ function takes(a, b, parts) {
 }
 
 /**
+ * What a standing man's own body hides from him. An anthro's belly is out ahead of his eyes, cfg.jut of his width at
+ * cfg.at of his height, and covers the floor as far as his line of sight over the front of it lands. A feral sees over
+ * his own rump, which hides whoever is shorter than his back for as far as that line takes to come down to him.
+ */
+function hides(p, all, cfg) {
+    const span = n => `${Math.max(1, Math.round(n / 12))} ft`;
+    if (p.form === 'anthro') return `${p.name}, the floor for ${span(cfg.jut * p.w * EYES.anthro.up / (EYES.anthro.up - cfg.at))} in front of him`;
+    const low = all.filter(q => q !== p && PARTS[q.form].up[0][0] * q.h < p.h);
+    const behind = low.map(q => `${q.name} for ${span((p.h - PARTS[q.form].up[0][0] * q.h) * LOOK_BACK * p.l / ((EYES.feral.up - 1) * p.h))}`);
+    return `${p.name}, all that is under him${behind.length ? `, and behind his rump ${list(behind)}` : ''}`;
+}
+
+/** How far a man's own smell reaches, strong and then faint: it grows with the size of him, the cube root of his weight. */
+function smells(p, cfg) {
+    const by = Math.cbrt(p.lb / cfg.lb) * (p.marks || []).reduce((n, m) => n * (cfg.marks?.[m] ?? 1), 1);
+    return `${p.name} ${Math.max(1, Math.round(cfg.strong * by / 12))} and ${Math.max(2, Math.round(cfg.faint * by / 12))} ft`;
+}
+
+/**
  * The block for these people, [{ name, form, lb, h, w, l, marks, player }], the player among them. cfg is the cast's
- * scale.everyone, sizes in inches: { seat, place: [{ name, along | up }], crowd: [{ name, form, from, to }] };
+ * scale.everyone, sizes in inches: { seat, place: [{ name, along | up }], things, crowd: [{ name, form, from, to }],
+ * sight: { jut, at }, smell: { lb, strong, faint, marks } };
  * parts is what partsOf read.
  */
 export function everyoneScale(people, cfg = {}, parts = {}) {
@@ -107,7 +130,7 @@ export function everyoneScale(people, cfg = {}, parts = {}) {
             const hands = v.form === 'anthro' ? up.filter(t => t.form === 'anthro' && v.h / t.h <= 0.85) : [];
             const where = new Map();
             for (const t of hands) { const part = level(HANDS * t.h, v, 'up').replace('~', 'his'); where.set(part, [...(where.get(part) ?? []), `${t.name}'s`]); }
-            out.push(`${v.name}. Both standing: ${at('up', 'up')}. Both seated: ${at('down', 'down')}. ${v.name} standing, the other seated: ${at('up', 'down')}. ${v.name} seated, the other standing: ${at('down', 'up')}.`
+            out.push(`${v.name}'s eyes. Both standing: ${at('up', 'up')}. Both seated: ${at('down', 'down')}. ${v.name} standing, the other seated: ${at('up', 'down')}. ${v.name} seated, the other standing: ${at('down', 'up')}.`
                 + [...where].map(([part, whose]) => ` ${list(whose)} hanging hands come to ${part}.`).join(''));
         });
         out.push('How much wider and heavier each one is than whoever is lighter:');
@@ -122,11 +145,15 @@ export function everyoneScale(people, cfg = {}, parts = {}) {
             out.push(`${a.name}. ${[...on].map(([t, who]) => `On ${list(who)}: ${t}.`).join(' ')}`);
         }
     }
+    const bodies = tall.filter(p => !p.player);
+    if (cfg.sight && bodies.length) out.push(`What his own body hides from each, standing: ${bodies.map(p => hides(p, all, cfg.sight)).join('; ')}.`);
+    if (cfg.smell && bodies.length) out.push(`How far each one's own smell reaches, strong within the first distance and gone past the second: ${bodies.map(p => smells(p, cfg.smell)).join(', ')}.`);
     out.push(`One step covers: ${each(p => feet(STEP * p.h))}.`);
     for (const t of cfg.place || []) {
         if (t.along) out.push(`How much of ${t.name} each takes up: ${tall.map(p => `${p.name} ${p.form === 'feral' ? '' : `${share(p.w / t.along)} sitting, `}${share(p.l / t.along)} lying`).join('; ')}.`);
         else if (t.up) out.push(`Where ${t.name} comes to on each, standing: ${named(tall.map(p => [p.name, level(t.up, p, 'up').replace(/ in front, .*$/, '')]))}.`);
     }
+    if (cfg.things) out.push(`Other things here keep one size: ${cfg.things}.`);
     if (cfg.crowd?.length) {
         out.push('Where their eyes come on other people on campus, both standing, from the shortest of those to the tallest:');
         const on = (p, c, h) => level(eyesAt(p, 'up'), { form: c.form, h, w: 0 }, 'up').replace('of ~', 'of the').replace('~ ', '').replace(/ in front, .*$/, '');

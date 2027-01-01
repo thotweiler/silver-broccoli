@@ -1,34 +1,29 @@
 // A reply the model wrote inside its own reasoning.
-// The preset ends the narrator's planning notes with the line "Notes done.", and the reply comes after it.
-// Some models (GLM on high reasoning) write the whole reply there and stop without closing their
-// reasoning, so the chat gets an empty message. This finds that reply, so index.js can put it in the chat.
-// Notes that never came to that line hold a reply too when a whole scene follows them: its header, then its
-// state block (1.39.1), with or without that block's tags (1.39.2).
-
-import { tagState } from './bare.js';
+// A model ends its reasoning with a token of its own, which no preset can write for it. When GLM leaves that token out
+// it writes its whole reply as reasoning, and the chat gets an empty message. This finds that reply, word for word, so
+// index.js can put it in the chat. It starts after the line "Notes done.", which ends the preset's planning notes, or,
+// where that line never came, at the last scene header that has a whole state block after it.
 
 const NOTES_END = /^[ \t]*[*_]*Notes done\.?[*_]*[ \t]*$/gim;
 const HEADER = /^[ \t]*\[[^\]\n|]*\|[^\]\n]*\][ \t]*$/gm;
-// The state block closes a reply, in any of the markers the preset's own regexes repair.
-const STATE_END = /^[ \t]*[*_`[<]{0,3}[ \t]*\/state[ \t]*[*_`\]>]{0,3}[ \t]*$/im;
-const STATE_START = /^[ \t]*[*_`[<]{1,3}[ \t]*state[ \t]*[*_`\]>]{1,3}[ \t]*$/im;
+const STATE = /<state>[\s\S]*?<\/state>/i;
 // Narration, speech, cards and the state never open a line like this; a model talking itself through a draft does.
 const PLANNING = /^[ \t]*(?:wait\b|hmm+\b|let me (?!know\b)|draft\b|(?:now|then)?,? ?write (?:the|it|this|that)\b|now write\b|i (?:should|need to)\b)/im;
 
-/**
- * The last whole scene in reasoning whose notes never closed: { notes, reply }, or null. A scene runs from its
- * header to the end of its state block, which gets its closing tag when the model left that off.
- */
+/** A text up to the end of its first state block, or all of it when it has none. */
+function throughState(text) {
+    const state = text.match(STATE);
+    return state ? text.slice(0, state.index + state[0].length) : text;
+}
+
+/** The last whole scene in reasoning whose notes never closed: { notes, reply }, or null. */
 function sceneInReasoning(text) {
     let next = text.length;
     for (const header of [...text.matchAll(HEADER)].reverse()) {
-        let reply = tagState(text.slice(header.index, next));
+        const scene = text.slice(header.index, next);
         next = header.index;
-        const state = reply.match(STATE_START);
-        if (!state) continue;
-        const close = reply.match(STATE_END);
-        reply = close ? reply.slice(0, close.index + close[0].length) : `${reply.trimEnd()}\n</state>`;
-        if (!PLANNING.test(reply)) return { notes: text.slice(0, header.index).trim(), reply: reply.trim() };
+        const reply = throughState(scene);
+        if (STATE.test(scene) && !PLANNING.test(reply)) return { notes: text.slice(0, header.index).trim(), reply: reply.trim() };
     }
     return null;
 }
@@ -39,9 +34,7 @@ export function replyInReasoning(reasoning) {
     if (text.search(NOTES_END) < 0) return sceneInReasoning(text);
     for (const end of [...text.matchAll(NOTES_END)].reverse()) {
         const at = end.index + end[0].length;
-        let reply = text.slice(at);
-        const close = reply.match(STATE_END);
-        if (close) reply = reply.slice(0, close.index + close[0].length);
+        let reply = throughState(text.slice(at));
         if (PLANNING.test(reply)) {
             const header = [...reply.matchAll(HEADER)].pop();
             reply = header ? reply.slice(header.index) : '';

@@ -1,4 +1,4 @@
-// Everyone in the scene against everyone else and the place (1.41.0).
+// Everyone in the scene against everyone else and the place (1.41.0), what each can see past himself and how far he is smelled (1.42.0).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -30,24 +30,24 @@ test('a body is read off a card line or a row, in pounds and inches', () => {
 test('every two people are measured against each other, the player the same way as the rest', () => {
     const t = everyoneScale([jonah, ray, hadi, james], cfg);
     // Ray is 7 ft 6 in: of these, only Hadi has his eyes at anyone's chest when both stand.
-    assert.match(line(t, 'Ray. '), /^Ray\. Both standing: Jonah's mouth\. Both seated: Jonah's mouth\./);
-    assert.match(line(t, 'Hadi. '), /^Hadi\. Both standing: Ray's chest; Jonah's lower chest\./);
-    assert.match(line(t, 'James. '), /^James\. Both standing: Hadi's shoulders; Ray's and Jonah's navel\./);
-    assert.equal(line(t, 'Jonah. '), '', 'the tallest looks at nobody taller');
+    assert.match(line(t, "Ray's eyes. "), /^Ray's eyes\. Both standing: Jonah's mouth\. Both seated: Jonah's mouth\./);
+    assert.match(line(t, "Hadi's eyes. "), /^Hadi's eyes\. Both standing: Ray's chest; Jonah's lower chest\./);
+    assert.match(line(t, "James's eyes. "), /^James's eyes\. Both standing: Hadi's shoulders; Ray's and Jonah's navel\./);
+    assert.equal(line(t, "Jonah's eyes. "), '', 'the tallest looks at nobody taller');
     assert.match(line(t, 'Jonah: '), /^Jonah: 1\.2× as wide and 1\.5× as heavy as Ray; 1\.6× and 3\.6× as Hadi; 4\.7× and 84× as James\.$/);
     assert.match(line(t, 'Hadi: '), /as heavy as James\.$/);
 });
 
 test('whoever is standing is matched to where the seated one is', () => {
     const t = everyoneScale([hadi, james, jonah], cfg);
-    assert.match(line(t, 'James. '), /James standing, the other seated: Hadi's eyes; Jonah's upper chest\./);
-    assert.match(line(t, 'James. '), /James seated, the other standing: Hadi's chest; Jonah's lower belly\./);
+    assert.match(line(t, "James's eyes. "), /James standing, the other seated: Hadi's eyes; Jonah's upper chest\./);
+    assert.match(line(t, "James's eyes. "), /James seated, the other standing: Hadi's chest; Jonah's lower belly\./);
 });
 
 test('a feral is matched front and behind, and lies where others sit', () => {
     const t = everyoneScale([bram, ray, james], cfg);
     assert.match(t, /seated, for a feral, is lying on the couch/);
-    assert.match(line(t, 'James. '), /Both standing: Ray's navel; Bram's elbows in front, the top of his balls behind\./);
+    assert.match(line(t, "James's eyes. "), /Both standing: Ray's navel; Bram's elbows in front, the top of his balls behind\./);
     assert.ok(!/Bram's hanging hands/.test(t));
     assert.match(t, /Bram two fifths lying; Ray a sixth sitting, a quarter lying/);
 });
@@ -77,6 +77,21 @@ test('what each man takes of the others comes from the cast\'s own shapes, and t
     assert.ok(!/On James|^James\. On/m.test(t), t);
     assert.match(everyoneScale([{ ...ray, marks: ['mire'] }, hadi], cfg, parts), /On Hadi: .*asshole covers his face\.|On Hadi: .*asshole swallows his head\./);
     assert.ok(!/take of the others/.test(everyoneScale([ray, { ...james, player: true }], cfg, parts)), 'nobody else here');
+});
+
+test('what a man\'s own body hides from him, and how far his smell reaches', () => {
+    const more = { ...cfg, sight: { jut: 0.3, at: 0.6 }, smell: { lb: 4000, strong: 42, faint: 126, marks: { mire: 1.5 } } };
+    const t = everyoneScale([bram, ray, { ...james, player: true }], more);
+    // Ray, 7 ft 6 in tall: his eyes are 83.7 in up and his belly is out 17.7 in at 54 in, so he sees the floor from 50 in out.
+    assert.match(t, /^What his own body hides from each, standing: Bram, all that is under him, and behind his rump Ray for 8 ft and James for 47 ft; Ray, the floor for 4 ft in front of him\.$/m);
+    assert.match(t, /^How far each one's own smell reaches, strong within the first distance and gone past the second: Bram 8 and 24 ft, Ray 4 and 12 ft\.$/m);
+    assert.match(everyoneScale([{ ...ray, marks: ['mire'] }, { ...james, player: true }], more), /second: Ray 6 and 18 ft\./);
+    assert.ok(!/hides from|smell reaches/.test(everyoneScale([{ ...james, player: true }], more)), 'nobody but the player here');
+    assert.ok(!/hides from|smell reaches/.test(everyoneScale([bram, ray], cfg)), 'a cast without them goes without');
+});
+
+test('other things in the place are listed with their sizes', () => {
+    assert.match(everyoneScale([ray, james], { ...cfg, things: 'a bed 20 ft square, a table 2 ft 6 in high' }), /^Other things here keep one size: a bed 20 ft square, a table 2 ft 6 in high\.$/m);
 });
 
 test('two people with one first name keep their whole names', () => {
