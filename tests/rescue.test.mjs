@@ -20,8 +20,6 @@ test('an out-of-character reply with no header or state block is found whole', (
 
 test('what the model says after the state block closes is left out, a second draft included', () => {
     assert.equal(replyInReasoning(`${notes}\n${reply}\n\nWait, check the tags.\n\n${reply}`).reply, reply);
-    const marked = reply.replace('</state>', '**[/state]**');
-    assert.equal(replyInReasoning(`${notes}\n${marked}\n\nThat covers it.`).reply, marked);
 });
 
 test('planning talk before the scene header is dropped', () => {
@@ -46,10 +44,6 @@ test('a whole scene is found when the notes never came to their last line', () =
     assert.equal(replyInReasoning(`${loose}\n\n${reply}\n\nWait, check the tags.`).reply, reply);
 });
 
-test('a scene whose state block was left open gets its closing tag', () => {
-    assert.equal(replyInReasoning(`${loose}\n\n${reply.replace('\n</state>', '')}`).reply, reply);
-});
-
 test('of several drafts, the last whole one is the reply', () => {
     const second = reply.replace('19:20 |', '19:25 |');
     assert.equal(replyInReasoning(`${loose}\n\n${reply}\n\nLet me redo it.\n\n${second}`).reply, second);
@@ -59,5 +53,6 @@ test('of several drafts, the last whole one is the reply', () => {
 test('unclosed notes with no whole scene after them are left in the reasoning', () => {
     assert.equal(replyInReasoning(`${loose}\n\n${header}\n\n*Rowan sets his cup down.*`), null);
     assert.equal(replyInReasoning(`${loose}\n\n*Rowan sets his cup down.*\n\n${state}`), null);
+    assert.equal(replyInReasoning(`${loose}\n\n${reply.replace('\n</state>', '')}`), null);
     assert.equal(replyInReasoning(`${loose}\n\n${header}\n\n*Rowan sets his cup down.*\n\nHmm, the card says otherwise.\n\n${state}`), null);
 });

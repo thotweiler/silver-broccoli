@@ -1,4 +1,4 @@
-// Everyone in the scene against everyone else and the place (1.41.0).
+// Everyone in the scene against everyone else and the place (1.41.0), what each can see past himself and how far he is smelled (1.42.0).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -77,6 +77,21 @@ test('what each man takes of the others comes from the cast\'s own shapes, and t
     assert.ok(!/On James|^James\. On/m.test(t), t);
     assert.match(everyoneScale([{ ...ray, marks: ['mire'] }, hadi], cfg, parts), /On Hadi: .*asshole covers his face\.|On Hadi: .*asshole swallows his head\./);
     assert.ok(!/take of the others/.test(everyoneScale([ray, { ...james, player: true }], cfg, parts)), 'nobody else here');
+});
+
+test('what a man\'s own body hides from him, and how far his smell reaches', () => {
+    const more = { ...cfg, sight: { jut: 0.3, at: 0.6 }, smell: { lb: 4000, strong: 42, faint: 126, marks: { mire: 1.5 } } };
+    const t = everyoneScale([bram, ray, { ...james, player: true }], more);
+    // Ray, 7 ft 6 in tall: his eyes are 83.7 in up and his belly is out 17.7 in at 54 in, so he sees the floor from 50 in out.
+    assert.match(t, /^What his own body hides from each, standing: Bram, all that is under him, and behind his rump Ray for 8 ft and James for 47 ft; Ray, the floor for 4 ft in front of him\.$/m);
+    assert.match(t, /^How far each one's own smell reaches, strong within the first distance and gone past the second: Bram 8 and 24 ft, Ray 4 and 12 ft\.$/m);
+    assert.match(everyoneScale([{ ...ray, marks: ['mire'] }, { ...james, player: true }], more), /second: Ray 6 and 18 ft\./);
+    assert.ok(!/hides from|smell reaches/.test(everyoneScale([{ ...james, player: true }], more)), 'nobody but the player here');
+    assert.ok(!/hides from|smell reaches/.test(everyoneScale([bram, ray], cfg)), 'a cast without them goes without');
+});
+
+test('other things in the place are listed with their sizes', () => {
+    assert.match(everyoneScale([ray, james], { ...cfg, things: 'a bed 20 ft square, a table 2 ft 6 in high' }), /^Other things here keep one size: a bed 20 ft square, a table 2 ft 6 in high\.$/m);
 });
 
 test('two people with one first name keep their whole names', () => {

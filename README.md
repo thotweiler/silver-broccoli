@@ -65,20 +65,13 @@ man's line under Offscreen saying he is yet to come into the story (1.40.1).
 
 ### Replies left in the reasoning
 
-When a reply comes back empty because the model wrote it inside its reasoning, after the preset's
-line `Notes done.`, the extension moves it into the chat (1.36.0). The planning notes stay in the
+A model ends its reasoning with a token of its own, which a preset can't write for it. When it leaves that
+token out, the whole reply is filed as reasoning and the chat gets an empty message. The extension then
+moves the reply, word for word, from after the preset's line `Notes done.` into the chat (1.36.0). The planning notes stay in the
 reasoning, and cards and the state block are then handled as in any reply. When the notes never came to
 that line, a whole scene after them is moved the same way, from its header to the end of its state block
 (1.39.1). A reply that arrived normally is never touched, and neither is reasoning where the model is
 still arguing over a draft.
-
-### A state block without its tags
-
-A reply sometimes holds the whole state block with `<state>`, `</state>` or both left out. The chat then
-shows it as loose text with no box and no ending, and the extension can't read it. The extension puts the
-missing tags back as the reply comes in (1.39.2). It knows the block by its first two lines, `As of:` and
-`Present:`. A block that stops before its last section, `World:`, gets its opening tag only, because that
-reply really did stop short. Nothing else in the reply is touched.
 
 ### Built-in casts
 
@@ -478,7 +471,7 @@ and copy the final returned tag lists without adding invented tags.
   codes they are. Absent people and background rows add none.
 - A code with no row of its own gets the nearest band's.
 
-### Everyone against everyone (1.41.0)
+### Everyone against everyone (1.41.0, 1.42.0)
 
 `"scale": { "everyone": { ... } }` puts a `[SCALE]` block before the Scale rows, worked out each reply from
 each person's own numbers, the player one of them:
@@ -489,10 +482,18 @@ each person's own numbers, the player one of them:
 - what each man's parts take of each other man (`parts`), read from the cast's own body shapes and ladders;
   what they do to the player stays in the Scale rows;
 - how much of a thing in the place each takes up (`along`), or where its top comes to on him (`up`);
+- what each man's own body hides from him while he stands (`sight`): the floor in front of an anthro, whose
+  belly juts `jut` of his width at `at` of his height, and whoever is under or behind a feral;
+- how far his own smell reaches, strong and then faint (`smell`): `strong` and `faint` are for a man of `lb`
+  pounds and grow with the cube root of weight, times `marks` for a marked row (`mire`);
+- the sizes of other things in the place, as you write them (`things`);
 - where his eyes come on each kind of crowd, from its shortest to its tallest.
 
 ```json
 "everyone": { "seat": 18,
+  "sight": { "jut": 0.3, "at": 0.6 },
+  "smell": { "lb": 4000, "strong": 42, "faint": 126, "marks": { "mire": 1.5 } },
+  "things": "a bed 20 ft square, a table 2 ft 6 in high",
   "parts": { "anthro": { "shape": "anthroShape", "use": ["crack", "armpits"] } },
   "place": [{ "name": "a 30-ft couch", "along": 360 }, { "name": "a counter 3 ft 6 in high", "up": 42 }],
   "crowd": [{ "name": "Student anthros", "form": "anthro", "from": 66, "to": 96 }] }

@@ -9,7 +9,7 @@ import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos,
 import { replyInReasoning } from './rescue.js';
 import { keepDropDowns } from './drops.js';
 import { cardsNow, talksOfCards, cardGist, saidCards, knownAmong, rerollText, changeCard, changeNotes, changeRequest, linesFor, openFor, mergeLines, rowLike, renamedAll } from './edit.js';
-import { asksForCards, onlyCards, outOfCharacter, sound, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, stateBlock, tagState, carryState, withCards, historyText } from './bare.js';
+import { asksForCards, onlyCards, outOfCharacter, sound, cardForm, cardRequest, storyFor, cardsIn, shortCard, diceOnly, stateBlock, carryState, withCards, historyText } from './bare.js';
 
 const MODULE = 'castGenerator';
 const BASE = new URL('.', import.meta.url);
@@ -875,23 +875,6 @@ async function replyOutOfReasoning(id, type) {
     }
 }
 
-// A state block the narrator wrote without its tags gets them, so the chat boxes it and this extension reads it.
-async function stateTagsPutBack(id, type) {
-    try {
-        if (type === 'impersonate' || type === 'first_message' || type === 'command') return;
-        const c = ctx();
-        const msg = c.chat?.[id];
-        if (!msg || msg.is_user || msg.is_system) return;
-        const text = tagState(msg.mes);
-        if (text === String(msg.mes ?? '')) return;
-        putReply(id, msg, text);
-        await c.saveChat?.();
-        console.debug('[Cast Generator] put the tags back on a state block');
-    } catch (e) {
-        console.error('[Cast Generator] putting the tags back on a state block failed', e);
-    }
-}
-
 async function replyReceived(id, type) {
     // This reply's own dice and card request, taken before anything is waited for.
     const sent = lastSent.get(settings().activeId);
@@ -899,7 +882,6 @@ async function replyReceived(id, type) {
     const job = cardJob;
     cardJob = null;
     if (!job?.bare) await replyOutOfReasoning(id, type);
-    await stateTagsPutBack(id, type);
     await cardsAsked(id, type, job);
     await cardsReceived(id, type, rows, job?.plan);
 }
