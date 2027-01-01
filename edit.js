@@ -162,7 +162,7 @@ export function rerollText(text, name, asked, message) {
 const ALSO = [[/^(?:favou?rite )?(?:kinks?|fetish(?:es)?)$/, 'favorite kinks'], [/^(?:interests?|hobb(?:y|ies))$/, 'interests'], [/^(?:temperaments?|personality(?: traits?)?)$/, 'temperament'],
     [/^(?:motivations?|goals?|wants?)$/, 'motivation'], [/^(?:dom(?:inan(?:t|ce)|ination)?(?: styles?)?)$/, 'dominant style'], [/^(?:major|degree|program|studies|department)$/, 'field'], [/^(?:year|rank|class)$/, 'standing'],
     [/^(?:job|work|profession)$/, 'occupation'], [/^(?:voice|speech|accent|way of (?:talking|speaking))$/, 'speech'], [/^(?:backstory|background|past|biography|bio)$/, 'history'], [/^(?:looks?|coat|fur|markings?|appearance)$/, 'appearance'],
-    [/^(?:relationship|role|status)$/, 'current status'], [/^(?:sexuality|sexual orientation)$/, 'orientation'], [/^(?:faith|beliefs?)$/, 'religion'], [/^(?:mannerisms?|manner)$/, 'body manner'], [/^(?:breed traits?|nature)$/, 'breed nature'],
+    [/^(?:relationship|role|status)$/, 'current status'], [/^(?:sexuality|sexual orientation)$/, 'orientation'], [/^(?:mannerisms?|manner)$/, 'body manner'], [/^(?:breed traits?|nature)$/, 'breed nature'],
     [/^(?:body|size|weight|height|width|build)$/, 'body'], [/^(?:species|breed|kind|animal|form)$/, 'species'], [/^wiping(?: level)?$/, 'wiping']];
 
 /** The card line a step's label means: one of the cast's own labels, 'Species', or '' when it is none. */
@@ -206,7 +206,7 @@ export function putTogether({ items, tail, join, nature }) {
 }
 
 const LISTS = new Set(['favorite kinks', 'interests', 'temperament', 'dominant style', 'motivation', 'breed nature']);
-const ONE = new Set(['name', 'sex', 'standing', 'age', 'field', 'occupation', 'orientation', 'confidence', 'religion', 'wiping']);
+const ONE = new Set(['name', 'sex', 'standing', 'age', 'field', 'occupation', 'orientation', 'confidence', 'wiping']);
 const FACTS = new Set(['name', 'standing', 'age', 'field', 'occupation']);
 const PROSE = ['Current status', 'Appearance', 'History'];
 const GRAD = /master|doctoral|graduate|professor|lecturer|instructor|dean|chair|director|scientist|faculty/i;
