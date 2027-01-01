@@ -105,12 +105,12 @@ test('walking in on people with cards sends their Scale rows and rolls nobody ag
         for (const r of ['H2a (1.15–1.3×) for Ivo Marsh:', 'W1a (20–40×) for Ivo Marsh:', 'H3a (1.3×) for Bram Tolle:', 'W3a (80×) for Bram Tolle:']) assert.ok(dice.includes(r), dice);
         assert.ok(!dice.includes('Gone Fellow'), dice);
         // Each of them is measured against the other, and not only against the player.
-        assert.match(dice, /^Ivo\. Both standing: Bram's chest\./m);
-        assert.match(dice, /^James\. Both standing: Ivo's upper chest; Bram's navel\./m);
+        assert.match(dice, /^Ivo's eyes\. Both standing: Bram's chest\./m);
+        assert.match(dice, /^James's eyes\. Both standing: Ivo's upper chest; Bram's navel\./m);
         assert.match(dice, /^Bram: 1\.5× as wide and 2\.8× as heavy as Ivo; /m);
         // His card says it, when it has been changed since his row was rolled.
         C.chat[0].mes = C.chat[0].mes.replace('<state>', '<npc>\nName: Ivo Marsh\nBody: anthro Samoyed; 9,000 lb; 7 ft 10 in tall; 6 ft 2 in wide\n</npc>\n<state>');
-        assert.match(await reply('swipe'), /^Bram\. Both standing: Ivo's mouth\./m);
+        assert.match(await reply('swipe'), /^Bram's eyes\. Both standing: Ivo's mouth\./m);
 
         // A swipe of that reply uses the same reading.
         C.chat.push({ is_user: false, mes: '<state>\nPresent: James; Ivo Marsh\n◆ Ivo Marsh\nOffscreen:\n- —\n</state>' });

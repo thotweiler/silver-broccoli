@@ -30,24 +30,24 @@ test('a body is read off a card line or a row, in pounds and inches', () => {
 test('every two people are measured against each other, the player the same way as the rest', () => {
     const t = everyoneScale([jonah, ray, hadi, james], cfg);
     // Ray is 7 ft 6 in: of these, only Hadi has his eyes at anyone's chest when both stand.
-    assert.match(line(t, 'Ray. '), /^Ray\. Both standing: Jonah's mouth\. Both seated: Jonah's mouth\./);
-    assert.match(line(t, 'Hadi. '), /^Hadi\. Both standing: Ray's chest; Jonah's lower chest\./);
-    assert.match(line(t, 'James. '), /^James\. Both standing: Hadi's shoulders; Ray's and Jonah's navel\./);
-    assert.equal(line(t, 'Jonah. '), '', 'the tallest looks at nobody taller');
+    assert.match(line(t, "Ray's eyes. "), /^Ray's eyes\. Both standing: Jonah's mouth\. Both seated: Jonah's mouth\./);
+    assert.match(line(t, "Hadi's eyes. "), /^Hadi's eyes\. Both standing: Ray's chest; Jonah's lower chest\./);
+    assert.match(line(t, "James's eyes. "), /^James's eyes\. Both standing: Hadi's shoulders; Ray's and Jonah's navel\./);
+    assert.equal(line(t, "Jonah's eyes. "), '', 'the tallest looks at nobody taller');
     assert.match(line(t, 'Jonah: '), /^Jonah: 1\.2× as wide and 1\.5× as heavy as Ray; 1\.6× and 3\.6× as Hadi; 4\.7× and 84× as James\.$/);
     assert.match(line(t, 'Hadi: '), /as heavy as James\.$/);
 });
 
 test('whoever is standing is matched to where the seated one is', () => {
     const t = everyoneScale([hadi, james, jonah], cfg);
-    assert.match(line(t, 'James. '), /James standing, the other seated: Hadi's eyes; Jonah's upper chest\./);
-    assert.match(line(t, 'James. '), /James seated, the other standing: Hadi's chest; Jonah's lower belly\./);
+    assert.match(line(t, "James's eyes. "), /James standing, the other seated: Hadi's eyes; Jonah's upper chest\./);
+    assert.match(line(t, "James's eyes. "), /James seated, the other standing: Hadi's chest; Jonah's lower belly\./);
 });
 
 test('a feral is matched front and behind, and lies where others sit', () => {
     const t = everyoneScale([bram, ray, james], cfg);
     assert.match(t, /seated, for a feral, is lying on the couch/);
-    assert.match(line(t, 'James. '), /Both standing: Ray's navel; Bram's elbows in front, the top of his balls behind\./);
+    assert.match(line(t, "James's eyes. "), /Both standing: Ray's navel; Bram's elbows in front, the top of his balls behind\./);
     assert.ok(!/Bram's hanging hands/.test(t));
     assert.match(t, /Bram two fifths lying; Ray a sixth sitting, a quarter lying/);
 });

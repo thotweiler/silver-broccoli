@@ -130,7 +130,7 @@ export function everyoneScale(people, cfg = {}, parts = {}) {
             const hands = v.form === 'anthro' ? up.filter(t => t.form === 'anthro' && v.h / t.h <= 0.85) : [];
             const where = new Map();
             for (const t of hands) { const part = level(HANDS * t.h, v, 'up').replace('~', 'his'); where.set(part, [...(where.get(part) ?? []), `${t.name}'s`]); }
-            out.push(`${v.name}. Both standing: ${at('up', 'up')}. Both seated: ${at('down', 'down')}. ${v.name} standing, the other seated: ${at('up', 'down')}. ${v.name} seated, the other standing: ${at('down', 'up')}.`
+            out.push(`${v.name}'s eyes. Both standing: ${at('up', 'up')}. Both seated: ${at('down', 'down')}. ${v.name} standing, the other seated: ${at('up', 'down')}. ${v.name} seated, the other standing: ${at('down', 'up')}.`
                 + [...where].map(([part, whose]) => ` ${list(whose)} hanging hands come to ${part}.`).join(''));
         });
         out.push('How much wider and heavier each one is than whoever is lighter:');
