@@ -478,6 +478,32 @@ and copy the final returned tag lists without adding invented tags.
   codes they are. Absent people and background rows add none.
 - A code with no row of its own gets the nearest band's.
 
+### Everyone against everyone (1.41.0)
+
+`"scale": { "everyone": { ... } }` puts a `[SCALE]` block before the Scale rows, worked out each reply from
+each person's own numbers, the player one of them:
+
+- for every two people, where the shorter one's eyes come on the taller one with both standing, both seated,
+  and each mix of the two, and where the taller one's hanging hands come;
+- how many times as wide and as heavy each one is as the next, and how far a step takes him;
+- what each man's parts take of each other man (`parts`), read from the cast's own body shapes and ladders;
+  what they do to the player stays in the Scale rows;
+- how much of a thing in the place each takes up (`along`), or where its top comes to on him (`up`);
+- where his eyes come on each kind of crowd, from its shortest to its tallest.
+
+```json
+"everyone": { "seat": 18,
+  "parts": { "anthro": { "shape": "anthroShape", "use": ["crack", "armpits"] } },
+  "place": [{ "name": "a 30-ft couch", "along": 360 }, { "name": "a counter 3 ft 6 in high", "up": 42 }],
+  "crowd": [{ "name": "Student anthros", "form": "anthro", "from": 66, "to": 96 }] }
+```
+
+Sizes are in inches (`seat` is how high a couch's seat is). The player's are `player.height` (feet),
+`player.weight` (pounds) and `player.width`. Everyone on the Present line, anyone your message meets, this
+reply's Newcomers and the open card's own character are in it. A man's numbers come from his card as it
+stands, so an edited card counts, and from his row before he has one. His Scale codes are worked out again
+from those numbers. With this block the table needs no `H` edges or rows, and codes are then `W5a` alone.
+
 ## Per-scene sizes and the card lorebook (1.32.0)
 
 - `"sceneSizes": true` (casts without a Scale table): background rows print only their raw size, and

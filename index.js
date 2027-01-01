@@ -3,6 +3,7 @@ import { geometryContext, generationHistory } from './geometry.js';
 // Each cast file becomes a macro, {{castdice-<id>}}, that rolls a fresh dice block every time
 // SillyTavern fills in the prompt. Put the macro where the preset's old dice pool was.
 import { compileCast, cryptoRandom, scaleCode, scaleRows } from './generator.js';
+import { bodySize, everyoneScale, partsOf } from './scale.js';
 import { readSystem, parseRead, saidShares, dealShares, readPrompt, saidCardsOnly, saidHere, offscreenPeople } from './read.js';
 import { parseRows, expandCards, rowsNamed, rowFromLine, rowNextTo, cardNextTos, stateNextTos, fillNextTo, isWholeList, sizeNextTo, cardSize, cardLine, sceneSizeBlock, cardTexts, cardLines as linesOf, rowLine, presentPeople, withPlayerName, rollInPrompt } from './card.js';
 import { replyInReasoning } from './rescue.js';
@@ -133,6 +134,8 @@ async function askToRead(message, type, cast, known, about) {
 async function readRequests(chat, contextSize, abort, type) {
     if (type === 'quiet') return;
     await cardsOutOfHistory(chat, type);
+    bodiesNow = null;
+    try { bodiesNow = { chat: ctx().chatMetadata, people: await cardedPeople(type) }; } catch (e) { console.error('[Cast Generator] reading the cards failed', e); }
     if (type === 'impersonate') return;
     const s = settings();
     const cast = casts.get(s.activeId);
@@ -389,45 +392,59 @@ function roll(id) {
     }
 }
 
-// The Scale table rows this reply needs (cast option scale): one row for each H and W code of the
-// people on the last state block's Present line (from their kept rows), of the people from elsewhere the
-// player's message meets (peopleMet) and of this reply's Newcomer rows, each row once, with who it is
-// for. Background rows carry their codes; their rows come once they are in the scene.
+// What the dice say of size this reply (cast option scale): everyone in the scene against everyone else and
+// the place (scale.everyone), then the Scale table row for each code of theirs, each row once, with who it is for.
+// In the scene are the player, the people on the last state block's Present line, those from elsewhere his message
+// meets (peopleMet), this reply's Newcomers and the open card's own character. A man's numbers are the ones on his
+// card as it stands, or his row's. Background rows carry their codes; their rows come once they are in the scene.
 function sceneScale(cast, player, rolled) {
     try {
-        const scale = cast.compiled.scale;
-        const kept = keptRows();
+        const scale = cast.compiled.scale, cfg = cast.json.card || {}, me = cast.json.player || {};
+        const kept = keptRows(), plan = planFor(lastPlayerMessage()), cards = cardBodies();
         const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
-        const codeOf = line => { const m = String(line || '').match(/Scale: (H\d+[af])\/(W\d+[af])((?:\+\w+)*)/); return m ? [m[1], m[2], ...m[3].split('+').filter(Boolean).map(x => '+' + x)] : null; };
-        const who = new Map();
-        const add = (codes, name) => { for (const c of codes || []) { if (!who.has(c)) who.set(c, []); if (!who.get(c).includes(name)) who.get(c).push(name); } };
-        for (const { name } of presentPeople(sceneState(generationType), player)) {
-            const k = Object.keys(kept).find(n => same(n, name));
-            const changed = planFor(lastPlayerMessage())?.changes.find(x => same(x.name, name));
-            if (changed || k) add(codeOf(changed?.body ?? kept[k]), name);
-        }
-        for (const name of peopleMet()) if (kept[name]) add(codeOf(kept[name]), name);
+        const find = (names, name) => [...names].find(n => same(n, name));
+        const people = new Map();
+        const add = (name, line, label = name) => { if (line && !people.has(name)) people.set(name, { name, line, label }); };
+        const rowBody = row => row && (rowLine(row, 'Body', cfg) ?? row.line);
+        const known = name => {
+            if (plan?.rerolls.some(x => same(x.name, name))) return;
+            const k = find(Object.keys(kept), name), c = find(cards.keys(), name);
+            const line = [plan?.changes.find(x => same(x.name, name))?.body, c && cards.get(c)].filter(Boolean).map(cardBodyLine).find(Boolean);
+            add(name, line || (k && rowBody(rowFromLine(kept[k]))));
+        };
+        for (const { name } of presentPeople(sceneState(generationType), player)) known(name);
+        for (const name of peopleMet()) known(name);
         const label = cast.compiled.requestLabel || 'Requested';
-        for (const line of String(rolled || '').split('\n')) {
-            const m = line.match(new RegExp(`^(${label} \\d+)\\b`));
-            if (m) add(codeOf(line), m[1]);
-        }
+        for (const row of parseRows(rolled)) if (new RegExp(`^${label} \\d+$`).test(row.label)) add(row.fields.get('Name'), rowBody(row), row.label);
         const c = ctx(), ch = !c.groupId && c.characterId != null ? c.characters?.[c.characterId] : null;
         if (ch) {
             const d = ch.data || {};
-            const size = cardSize([ch.personality, ch.description, d.personality, d.description].filter(Boolean).join('\n'), ch.name);
-            if (size?.inches) add(scaleCode(scale, size.inches / 12 / (cast.json.player?.height || 5), size.lb / (cast.json.player?.weight || 100), size.form === 'feral' ? 'f' : 'a').split('/'), size.name);
+            const z = cardSize([ch.personality, ch.description, d.personality, d.description].filter(Boolean).join('\n'), ch.name);
+            if (z?.inches) add(z.name, `${z.form}; ${z.lb} lb; ${z.inches} in tall`);
         }
-        if (!who.size) return '';
-        const rank = c => c[0] === 'H' ? 0 : c[0] === 'W' ? 1 : 2;
+        const tall = (me.height || 5) * 12, heavy = me.weight || 100;
+        const who = new Map(), sized = [{ name: player, form: 'anthro', lb: heavy, h: tall, l: tall, w: me.width || tall / 4, player: true }];
+        for (const p of people.values()) {
+            const z = bodySize(p.line), said = String(p.line).match(/Scale: ([HW]\d+[af](?:\/W\d+[af])?)((?:\+\w+)*)/);
+            const marks = said?.[2].split('+').filter(Boolean) ?? [];
+            if (z) sized.push({ name: p.name, ...z, marks });
+            const code = z ? scaleCode(scale, z.h / tall, z.lb / heavy, z.form === 'feral' ? 'f' : 'a') : said?.[1];
+            for (const k of [...(code?.split('/') ?? []), ...marks.map(x => '+' + x)]) who.set(k, [...(who.get(k) ?? []), p.label]);
+        }
+        const rank = k => k[0] === 'H' ? 0 : k[0] === 'W' ? 1 : 2;
         const order = [...who.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-        const lines = order.map(code => scaleRows(scale, [code])[0]?.replace(/^(\S+ \([^)]*\)):/, `$1 for ${who.get(code).join(', ')}:`)).filter(Boolean);
-        return `[SCALE ROWS: next to ${player}, for the people here and the newcomers]\n${lines.join('\n')}`;
+        const lines = order.map(k => scaleRows(scale, [k])[0]?.replace(/^(\S+ \([^)]*\)):/, `$1 for ${who.get(k).join(', ')}:`)).filter(Boolean);
+        return [scale.everyone && everyoneScale(sized, scale.everyone, partsOf(cast.json)),
+            lines.length && `[SCALE ROWS: next to ${player}, for the people here and the newcomers]\n${lines.join('\n')}`].filter(Boolean).join('\n\n');
     } catch (e) {
         console.error('[Cast Generator] scale rows failed', e);
         return '';
     }
 }
+
+// Everyone's card as it stands, lorebook edits included, read before each reply; the cards in the chat itself otherwise.
+let bodiesNow = null;
+const cardBodies = () => bodiesNow?.chat === ctx().chatMetadata ? bodiesNow.people : cardsBefore(generationType).cards;
 
 // One size line for each person in the scene (cast option sceneSizes): from his kept row, a list kept
 // from an earlier reply, or the size in his state heading. Worked-out lists are cached by heading.

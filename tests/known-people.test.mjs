@@ -65,7 +65,8 @@ const cast = {
     generators: { name: { type: 'list', items: ['Example Person'] }, species: { type: 'species', items: { husky: { anthro: 1 }, Samoyed: { anthro: 1 } } }, dog: { type: 'list', items: ['husky', 'Samoyed'] } },
     requests: { species: 'species', categories: { dog: ['dog'] }, forms: { anthro: ['anthro'] }, tiers: { student: ['student'] }, people: ['someone'],
         rows: { student: `Requested {i}: Name: {name} | Default: anthro {species} | ${body('H1a/W1a')}` }, heading: 'Requested' },
-    scale: { H: [1.15, 1.3], W: [40, 80], rows: { H1a: 'H1a (1–1.15×): a', H2a: 'H2a (1.15–1.3×): b', H3a: 'H3a (1.3×): c', W1a: 'W1a (20–40×): d', W2a: 'W2a (40–80×): e', W3a: 'W3a (80×): f' } },
+    scale: { H: [1.15, 1.3], W: [40, 80], rows: { H1a: 'H1a (1–1.15×): a', H2a: 'H2a (1.15–1.3×): b', H3a: 'H3a (1.3×): c', W1a: 'W1a (20–40×): d', W2a: 'W2a (40–80×): e', W3a: 'W3a (80×): f' },
+        everyone: { place: [{ name: 'a 30-ft couch', along: 360 }], crowd: [{ name: 'Student anthros', form: 'anthro', from: 66, to: 96 }] } },
     layout: ['Dice', { requests: true }],
 };
 
@@ -73,7 +74,8 @@ test('walking in on people with cards sends their Scale rows and rolls nobody ag
     const saved = Object.fromEntries(['document', 'toastr', 'jQuery', 'fetch', 'SillyTavern', 'MutationObserver'].map(k => [k, globalThis[k]]));
     const macros = {}, handlers = {}, asked = [];
     let ready, answer = 'HERE: Ivo Marsh, Bram Tolle\nNONE';
-    const row = (n, kind, code) => `Requested 1: Name: ${n} | Default: anthro ${kind} | Anthro: 3,000 lb, 6 ft tall; Scale: ${code}`;
+    const SIZE = { 'H2a/W1a': '3,000 lb, 6 ft tall, 4 ft wide', 'H3a/W3a': '8,500 lb, 7 ft 6 in tall, 6 ft wide', 'H1a/W2a': '4,000 lb, 5 ft 6 in tall', 'H3a/W2a': '5,000 lb, 7 ft tall' };
+    const row = (n, kind, code) => `Requested 1: Name: ${n} | Default: anthro ${kind} | Anthro: ${SIZE[code]}; Scale: ${code}`;
     const message = '*I walk in and see two dogs lounging in the living room.*';
     const C = {
         name1: 'James', characterId: undefined, groupId: null, chatMetadata: { castGenerator: { rows: { 'Ivo Marsh': row('Ivo Marsh', 'Samoyed', 'H2a/W1a'), 'Bram Tolle': row('Bram Tolle', 'husky', 'H3a/W3a'), 'Gone Fellow': row('Gone Fellow', 'husky', 'H1a/W2a') } } },
@@ -102,10 +104,17 @@ test('walking in on people with cards sends their Scale rows and rolls nobody ag
         assert.ok(!/Requested 1/.test(dice), dice);
         for (const r of ['H2a (1.15–1.3×) for Ivo Marsh:', 'W1a (20–40×) for Ivo Marsh:', 'H3a (1.3×) for Bram Tolle:', 'W3a (80×) for Bram Tolle:']) assert.ok(dice.includes(r), dice);
         assert.ok(!dice.includes('Gone Fellow'), dice);
+        // Each of them is measured against the other, and not only against the player.
+        assert.match(dice, /^Ivo\. Both standing: Bram's chest\./m);
+        assert.match(dice, /^James\. Both standing: Ivo's upper chest; Bram's navel\./m);
+        assert.match(dice, /^Bram: 1\.5× as wide and 2\.8× as heavy as Ivo; /m);
+        // His card says it, when it has been changed since his row was rolled.
+        C.chat[0].mes = C.chat[0].mes.replace('<state>', '<npc>\nName: Ivo Marsh\nBody: anthro Samoyed; 9,000 lb; 7 ft 10 in tall; 6 ft 2 in wide\n</npc>\n<state>');
+        assert.match(await reply('swipe'), /^Bram\. Both standing: Ivo's mouth\./m);
 
         // A swipe of that reply uses the same reading.
         C.chat.push({ is_user: false, mes: '<state>\nPresent: James; Ivo Marsh\n◆ Ivo Marsh\nOffscreen:\n- —\n</state>' });
-        assert.match(await reply('swipe'), /for Ivo Marsh:/);
+        assert.match(await reply('swipe'), /for Ivo Marsh[,:]/);
         await reply('continue');
         assert.equal(asked.length, 1);
 
