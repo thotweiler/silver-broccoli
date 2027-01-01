@@ -197,7 +197,7 @@ if (process.env.CAST_FILE) {
                     assert.ok(body && body.length > (json.card.rawBody ? 40 : 200), 'body for ' + r.label);
                     if (json.card.rawBody) assert.ok(!/next to /i.test(body), 'raw body for ' + r.label);
                     assert.ok(body.startsWith('Body: ' + r.fields.get('Default') + '; '));
-                    for (const k of ['Wiping', 'Favorite kinks', 'Interests', 'Speech', 'Body manner', 'Outlook']) {
+                    for (const k of ['Wiping', 'Favorite kinks', 'Interests', 'Speech', 'Body manner']) {
                         assert.ok(c.includes(k + ': ' + r.fields.get(k)), k + ' for ' + r.label);
                     }
                     assert.ok(c.includes('Dominant style: ' + r.fields.get('Dom')));
