@@ -1618,10 +1618,11 @@ function resolveCharacterFields(line, person, tier, config, rng) {
 
 // Scale codes (cast option scale): a body's height and weight against the player's, as the bands of
 // the cast's Scale table. H is his height (a feral's at the shoulder) over the player's, W his
-// weight over the player's; each band starts at its edge, and the letter is the form (a or f).
+// weight over the player's; each band starts at its edge, and the letter is the form (a or f). A cast
+// with scale.everyone has every height worked out from man to man, and its table can leave H out.
 export function scaleCode(scale, hRatio, wRatio, form) {
     const band = (edges, r) => 1 + (edges || []).filter(e => r >= e).length;
-    return `H${band(scale.H, hRatio)}${form}/W${band(scale.W, wRatio)}${form}`;
+    return `${scale.H ? `H${band(scale.H, hRatio)}${form}/` : ''}W${band(scale.W, wRatio)}${form}`;
 }
 
 /** The Scale table rows for a set of codes ("H4a", "W6f"): each code's own row, or the nearest band's. */
